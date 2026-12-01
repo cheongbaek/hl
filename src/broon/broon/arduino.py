@@ -27,6 +27,11 @@ arduino.py ― 아두이노 판별 · 구동 '우노' 브리지 [broon]  (2026-1
   · 포트를 직접 정하려면 -p drive_port:=/dev/ttyACM0 (그러면 그 포트를 판별 없이 구동으로 쓴다) ·
     -p joy_port:=/dev/ttyACM1 (판별 없이 /joy_port 로 알린다).
 
+Wi-Fi 모드 (-p hotspot:=true — 런치의 use_hotspot 을 그대로 넘긴다, 2026-12-01 사용자 지정)
+  ★실물 조이스틱을 잡지 않는다★ — 구동 우노만 찾는다. 구동을 찾으면 새 포트를 더 열어 보지 않고, 구동을 찾는 중에
+  "J," 보드가 걸리면(판별에는 열어 봐야 한다 — 구동으로 잘못 잡지 않게) 닫고 '쓰지 않는다' 만 알린다. /joy_port 는 늘 ''.
+  joy 노드도 Wi-Fi 모드에서는 /joy_port 를 듣지 않는다(휴대폰만). 기본 false = 위 판별 그대로.
+
 토픽
   구독  /cmd_vel  (std_msgs/Int32MultiArray)  data = [목표 펄스, 목표 조향각] 두 정수
                   펄스 −92 ~ 92 (부호 = 방향), 조향 −21 ~ 21 (− 좌 · + 우). ★길이 · 범위가 틀린 메시지는 버린다★.
@@ -71,8 +76,11 @@ class ArduinoNode(Node):
         super().__init__('arduino')
         self.declare_parameter('drive_port', '')     # 비우면 판별
         self.declare_parameter('joy_port', '')       # 비우면 판별
+        self.declare_parameter('hotspot', False)     # true = Wi-Fi 모드 — 실물 조이스틱을 찾지도 알리지도 않는다
         self.fixed_drive = str(self.get_parameter('drive_port').value)
-        self.fixed_joy = str(self.get_parameter('joy_port').value)
+        self.use_joy = not bool(self.get_parameter('hotspot').value)
+        self.fixed_joy = str(self.get_parameter('joy_port').value) if self.use_joy else ''
+        self.ignored_joy = set()     # Wi-Fi 모드에서 판별 중 걸린 조이스틱 보드 (한 번만 알린다)
 
         self.stop_evt = threading.Event()
         self.ser = None              # 구동 포트
@@ -105,8 +113,9 @@ class ArduinoNode(Node):
         if self.fixed_joy:
             self._set_joy(self.fixed_joy)
         threading.Thread(target=self.worker, daemon=True).start()
+        joy = (self.fixed_joy or '판별') if self.use_joy else '안 씀(Wi-Fi 모드 — 휴대폰 조종)'
         self.get_logger().info(
-            f"아두이노 — 구동 {self.fixed_drive or '판별'} · 조이스틱 {self.fixed_joy or '판별'} "
+            f"아두이노 — 구동 {self.fixed_drive or '판별'} · 조이스틱 {joy} "
             f"('J,' 줄 = 조이스틱, 나머지 = 구동). {CMD_TOPIC} [펄스 ±{boards.PULSE_MAX}, 조향 ±{boards.STEER_MAX}] → 우노, "
             f"우노 출력 → {ENC_POT_TOPIC}")
 
@@ -172,6 +181,7 @@ class ArduinoNode(Node):
         조이스틱 포트가 사라졌으면 /joy_port 를 '' 로 — 다시 나타나면 _scan 이 판별해 다시 알린다."""
         present = {d for d, *_ in boards.candidate_ports()}
         self.probed &= present
+        self.ignored_joy &= present
         if self.joy_dev and self.joy_dev not in present and not self.fixed_joy:
             self.get_logger().warning(f"조이스틱 포트 {self.joy_dev} 가 사라졌다 — 다시 꽂으면 판별해 붙인다 (영점은 joy 가 유지)")
             self._set_joy('')
@@ -187,7 +197,7 @@ class ArduinoNode(Node):
                 next_scan = now + RESCAN_S
                 try:
                     present = self._forget_gone()
-                    if self.ser is None or not self.joy_dev:
+                    if self.ser is None or (self.use_joy and not self.joy_dev):   # Wi-Fi 모드는 구동만 찾는다
                         self._scan(present)
                 except Exception as e:        # 한 번의 오류가 재연결 스레드를 죽이지 않게 (gold 와 같다)
                     self.get_logger().error(f"포트 찾기 오류(다음에 다시): {e}", throttle_duration_sec=10.0)
@@ -214,7 +224,11 @@ class ArduinoNode(Node):
         self.probed |= set(fresh) - set(res['busy'])     # 열지 못한 포트는 다음에 다시
         for dev, why in res['busy'].items():
             self.get_logger().warning(f"{dev} 열기 실패(사용 중?): {why}", throttle_duration_sec=10.0)
-        if res['joy'] and not self.fixed_joy and not self.joy_dev:
+        if res['joy'] and not self.use_joy:
+            if res['joy'] not in self.ignored_joy:
+                self.ignored_joy.add(res['joy'])
+                self.get_logger().info(f"🎮 조이스틱 보드 {res['joy']} — Wi-Fi 모드라 쓰지 않는다 (휴대폰 조종)")
+        elif res['joy'] and not self.fixed_joy and not self.joy_dev:
             self._set_joy(res['joy'])
         extra = res['extra'] + ([] if want_drive or not res['drive'] else [res['drive']])
         for dev in extra:

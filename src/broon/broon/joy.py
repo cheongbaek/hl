@@ -3,9 +3,16 @@
 """
 joy.py ― 조이스틱 보드 → /cmd_vel · /joy318 + 화면 [broon]  (2026-11-19, tool/joy.py 를 ROS 노드로)
 ════════════════════════════════════════════════════════════════════════════════
-    ros2 run broon joy              화면(tkinter)과 함께
-    ros2 run broon joy --nogui      화면 없이 (1 초마다 상태 한 줄)
-    ros2 run broon joy --ros-args -p port:=/dev/ttyACM1     포트를 직접 정할 때
+    ros2 run broon joy                                   ★Wi-Fi 모드(기본 hotspot:=true)★ — 휴대폰만, 창 없음
+    ros2 run broon joy --ros-args -p hotspot:=false      Wi-Fi 비활성화 모드 — 실물 조이스틱 + 화면(tkinter)
+    ros2 run broon joy --nogui --ros-args -p hotspot:=false              실물 조이스틱, 화면 없이 (1 초마다 상태 한 줄)
+    ros2 run broon joy --ros-args -p hotspot:=false -p port:=/dev/ttyACM1   포트를 직접 정할 때
+
+두 모드 (2026-12-01 사용자 지정) — 섞지 않는다
+  · Wi-Fi 모드 (hotspot:=true, 런치 use_hotspot 기본) : 켜지는 즉시 외장 USB 무선랜에 핫스팟 → 휴대폰 broon 앱만 조종한다.
+    ★실물 조이스틱 포트는 열지 않는다(/joy_port 도 듣지 않는다) · 조이스틱 창도 띄우지 않는다★ — 상태는 콘솔에 1 초마다 한 줄.
+  · Wi-Fi 비활성화 모드 (hotspot:=false) : 실물 조이스틱 + 창(아래 '조이스틱 보드' 부터). 핫스팟 · UDP 없음.
+  (2026-11-23 ~ 11-30 은 한 노드에서 둘을 함께 받고 실물 > 휴대폰 우선순위로 골랐다.)
 
 조이스틱 보드 = 메가(tool/joy_nolcd.ino) 또는 나노(tool/joy_nano.ino) — 핀만 다르고 줄은 똑같다.
 ★보드에는 아무것도 쓰지 않고 읽기만 한다★ (2026-11-19).
@@ -20,17 +27,17 @@ arduino 노드가 없으면 기다리기만 한다(화면에 '포트 기다리�
     (끊기기 전 마지막 스틱 · ON 값으로 명령이 나가지 않게).
   · ★영점은 첫 실행 때(또는 마지막 리셋 버튼 때) 잡은 값을 그대로 쓴다★ — gold 는 재연결마다 다시 잡지만 여기는 사용자 지정으로 유지.
 
-휴대폰 무선 조종 (2026-11-23 사용자 지정 — 정본 broon/wireless.py 머리말) ⚠️ joy 노드와 함께는 아직 돌려 보지 않았다
-  · ★joy 가 켜지면 곧바로 이 PC 에 Wi-Fi 핫스팟(wireless.AP_SSID, WPA2)을 만들고, joy 가 끝나면 내린다★ — 인자 hotspot(기본 true).
-    켜진 동안 이 PC 의 Wi-Fi 접속은 끊긴다(무선칩을 핫스팟 전용으로 — 인터넷은 유선 · 테더링). 도중에 내려가면 다시 만든다.
+휴대폰 무선 조종 — Wi-Fi 모드 (2026-11-23 사용자 지정 — 정본 broon/wireless.py 머리말)
+  · ★joy 가 켜지는 즉시 외장 USB 무선랜에 Wi-Fi 핫스팟(wireless.AP_SSID, WPA2)을 만들고, joy 가 끝나면 내린다★.
+    ★내장 Wi-Fi(인터넷)는 건드리지 않는다★ — 외장 무선랜이 없으면 만들지 않고 RETRY_S 마다 다시 본다. 도중에 내려가면 다시 만든다.
     root 가 필요해 도우미 broon-ap 를 sudo -n 으로 부른다 — ★처음 한 번★ sudo bash ~/hl_ws/src/broon/hotspot/setup_hotspot.sh
-  · 휴대폰 broon 앱이 그 Wi-Fi 에 붙어 10.42.0.1:47318 로 UDP "BRN1,seq,on,pulse,steer" 를 25 Hz 로 보낸다.
-  · ★우선순위 : 실물 조이스틱 > 휴대폰★ — 실물 조이스틱 줄이 오는 동안(JOY_LIVE_S) 휴대폰 명령은 버린다(답 state=JOY).
+  · 휴대폰 broon 앱(터치 · 조이스틱 모드)이 그 Wi-Fi 에 붙어 10.42.0.1:47318 로 UDP "BRN1,seq,on,pulse,steer" 를 25 Hz 로 보낸다.
   · 휴대폰 ON = SWA ON 과 똑같다 — 같은 발행 규칙(0 이 아니면 내고, 0 이면 마무리 뒤 조용) · /joy318.
-  · 휴대폰이 처음 붙거나 실물 조이스틱에서 넘어오면 on=0 을 한 번 받아야 ON 을 받는다(ARM) — ON 인 채로 넘어와 갑자기 가지 않게.
+  · 휴대폰이 처음 붙으면 on=0 을 한 번 받아야 ON 을 받는다(ARM) — ON 인 채로 붙어 갑자기 가지 않게.
   · 휴대폰 줄이 PHONE_TIMEOUT_S(0.3 s) 동안 없으면 끊긴 것 — OFF 와 같다("0 0" 마무리).
-  · 끄기 : -p hotspot:=false (broon.launch.py 는 use_hotspot:=false). 그러면 핫스팟도 UDP 도 없다 —
-    지난번 joy 가 강제로 끝나(SIGKILL 등) 핫스팟이 남아 있으면 그것도 내린다.
+  · Wi-Fi 비활성화 모드(hotspot:=false)로 켜면 지난번 joy 가 강제로 끝나(SIGKILL 등) 남은 핫스팟이 있을 때 그것을 내린다.
+
+아래 '조이스틱 보드' · '재연결' · '스틱 → 값 · 영점' 은 ★Wi-Fi 비활성화 모드(hotspot:=false)★ 의 이야기다.
 
 SWA (ON/OFF — 조이스틱 보드 안에서 바뀐다. 켜면 OFF) — 2026-11-19 사용자 지정
   ON  = 조이스틱 신호를 보낸다.   OFF = 스틱을 움직여도 무시한다(아무것도 안 낸다).
@@ -65,7 +72,7 @@ SWA (ON/OFF — 조이스틱 보드 안에서 바뀐다. 켜면 OFF) — 2026-11
          그 J,RESET 이 ★연 뒤 첫 데이터 줄보다 먼저★ 왔으면 '포트 열기 리셋'으로 보고 넘긴다. 데이터 줄이 흐르는 중에 온
          J,RESET 만 리셋 버튼으로 본다.
   보드 줄이 2.5 s 넘게 안 오면 화면 상태 줄에 '보드에서 줄이 안 온다' 를 띄운다(다른 스케치 · 배선).
-  보드 줄이 JOY_LIVE_S(1 s) 넘게 안 오면 실물 조이스틱이 없는 것으로 본다 — OFF("0 0" 마무리), 휴대폰이 있으면 휴대폰 차례.
+  보드 줄이 JOY_LIVE_S(1 s) 넘게 안 오면 실물 조이스틱이 없는 것으로 본다 — OFF("0 0" 마무리).
 ⚠️ joy_nolcd · joy_nano 와 이 노드는 아직 실물로 함께 돌려 보지 않았다.
 """
 
@@ -99,7 +106,7 @@ DEADZONE_RAW = 120
 DEFAULT_CENTER = ADC_MAX // 2
 FB_STALE_S = 0.5             # /enc_pot 이 이만큼 없으면 화면에 '---'
 REOPEN_S = 1.0
-JOY_LIVE_S = 1.0             # 보드 줄이 이만큼 안 오면 실물 조이스틱이 없는 것 (휴대폰 차례 · 핫스팟 5 s 를 센다)
+JOY_LIVE_S = 1.0             # 보드 줄이 이만큼 안 오면 실물 조이스틱이 없는 것 (OFF — "0 0" 마무리)
 
 GUI_HZ = 60
 PAD = 260
@@ -110,7 +117,6 @@ BG = "#1e1e1e"
 PAD_BG = "#2b2b2b"
 LINE = "#4a4a4a"
 DOT_COLOR = "#4fc3f7"
-PHONE_COLOR = "#ce93d8"      # 휴대폰이 조종하는 동안 패드 점 · 선 (실물 조이스틱 파랑과 가른다)
 PRESS_COLOR = "#ef5350"
 IDLE_COLOR = "#3a3a3a"
 OK_COLOR = "#66bb6a"
@@ -155,7 +161,7 @@ class JoyNode(Node):
     def __init__(self):
         super().__init__('joy')
         self.declare_parameter('port', '')
-        self.declare_parameter('hotspot', True)        # 휴대폰 무선 조종 (핫스팟 + UDP) — 켜지면 만들고 끝나면 내린다
+        self.declare_parameter('hotspot', True)        # true = Wi-Fi 모드(휴대폰만 · 핫스팟 + UDP · 창 없음), false = 실물 조이스틱
         self.fixed_port = str(self.get_parameter('port').value)
         self.use_hotspot = bool(self.get_parameter('hotspot').value)
 
@@ -175,7 +181,8 @@ class JoyNode(Node):
         self.data_since_open = False # 이번에 연 뒤 보드 데이터 줄을 받았나 (그 전의 J,RESET = 포트 열기 리셋)
         self.opens = 0               # 포트를 연 횟수 (2 부터 재연결)
         self.line_t = 0.0            # 보드에서 마지막으로 올바른 줄을 받은 때 (monotonic)
-        self.status = ("조이스틱 포트 기다리는 중 — arduino 노드가 /joy_port 로 알려 준다", "warn")
+        self.status = (("Wi-Fi 모드 — 실물 조이스틱을 쓰지 않는다", "text") if self.use_hotspot
+                       else ("조이스틱 포트 기다리는 중 — arduino 노드가 /joy_port 로 알려 준다", "warn"))
 
         self.on = False              # SWA ON (보드가 알려 준 값)
         self.cmd = (0, 0)            # 지금 스틱이 뜻하는 값 (OFF · 보정 중이면 0 0)
@@ -190,7 +197,7 @@ class JoyNode(Node):
         self.fb_t = 0.0
         self.estop = False           # /estop 1 — arduino 가 /cmd_vel 을 막는다 (화면에 알리기만)
 
-        self.source = None           # 지금 조종하는 쪽 — 'joy'(실물, 우선) · 'phone' · None
+        self.source = None           # 지금 조종하는 쪽 — 'joy'(실물 — 비활성화 모드) · 'phone'(Wi-Fi 모드) · None
         self.phone_addr = None       # 휴대폰 (ip, port)
         self.phone_t = 0.0           # 휴대폰 줄을 마지막으로 받은 때
         self.phone_seq = -1
@@ -207,25 +214,26 @@ class JoyNode(Node):
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub_cmd = self.create_publisher(Int32MultiArray, CMD_TOPIC, 50)
         self.pub_318 = self.create_publisher(Int32, JOY318_TOPIC, 10)
-        self.create_subscription(String, JOY_PORT_TOPIC, self.cb_port, latched)
+        if self.hotspot is not None:
+            # ★Wi-Fi 모드 — 핫스팟을 가장 먼저 올린다(스레드, 최대 wireless.UP_TIMEOUT_S). 실물 조이스틱은 잡지 않는다★
+            self.hotspot.request_up(time.monotonic())
+            self.udp.start()
+            self.get_logger().info(
+                f"📶 Wi-Fi 모드 — 외장 USB 무선랜에 핫스팟 {wireless.AP_SSID} 을 만든다 (joy 가 끝나면 내린다 · 내장 Wi-Fi 는 "
+                f"그대로) → 휴대폰 UDP {wireless.AP_IP}:{wireless.UDP_PORT}. 실물 조이스틱 · 창은 쓰지 않는다")
+        else:
+            self.create_subscription(String, JOY_PORT_TOPIC, self.cb_port, latched)
+            threading.Thread(target=self.serial_worker, daemon=True).start()
+            self.get_logger().info("🎮 Wi-Fi 비활성화 모드 — 실물 조이스틱만 (핫스팟 · 휴대폰 없음)")
+            wireless.clear_stale(self.get_logger().info, self.get_logger().warning)
         self.create_subscription(Float64MultiArray, ENC_POT_TOPIC, self.cb_enc, 20)
         self.create_subscription(Int32, ESTOP_TOPIC, lambda m: setattr(self, 'estop', int(m.data) == 1), latched)
         self.create_timer(TICK_S, self.tick)
-        threading.Thread(target=self.serial_worker, daemon=True).start()
-        if self.udp is not None:
-            self.udp.start()
+        who = ('휴대폰 ON' if self.use_hotspot
+               else f"포트 {self.fixed_port or '/joy_port 대기'} | SWA ON")
         self.get_logger().info(
-            f"🎮 joy — 포트 {self.fixed_port or '/joy_port 대기'} | SWA ON 일 때만 {CMD_TOPIC} "
-            f"[펄스 ±{boards.PULSE_MAX}, 조향 ±{boards.STEER_MAX}] (스틱 0 이면 '0 0' {ZERO_TAIL_S}s 뒤 조용) · "
-            f"ON 동안 {JOY318_TOPIC}")
-        if self.hotspot is not None:
-            self.get_logger().info(
-                f"📶 휴대폰 무선 조종 — 핫스팟 {wireless.AP_SSID} 을 만든다 (joy 가 끝나면 내린다 · 켜진 동안 이 PC 의 "
-                f"Wi-Fi 접속은 끊긴다) → UDP {wireless.AP_IP}:{wireless.UDP_PORT} (우선순위 실물 > 휴대폰)")
-            self.hotspot.request_up(time.monotonic())     # 스레드에서 올린다 (최대 wireless.UP_TIMEOUT_S)
-        else:
-            self.get_logger().info("📶 휴대폰 무선 조종 꺼짐 (hotspot:=false)")
-            wireless.clear_stale(self.get_logger().info, self.get_logger().warning)
+            f"🎮 joy — {who} 일 때만 {CMD_TOPIC} [펄스 ±{boards.PULSE_MAX}, 조향 ±{boards.STEER_MAX}] "
+            f"(0 이면 '0 0' {ZERO_TAIL_S}s 뒤 조용) · ON 동안 {JOY318_TOPIC}")
 
     # ── 포트 ─────────────────────────────────────────────────────────────────
     def cb_port(self, msg: String):
@@ -312,7 +320,7 @@ class JoyNode(Node):
             self.status = ("조이스틱 끊김 — 다시 연결한다" + (" (영점 유지)" if self.zero_ok else ""), "bad")
             self.data_since_open = False
             self.data = self._neutral()          # 끊기기 전 스틱 · ON 값이 남지 않게
-            self._update(time.monotonic())       # 실물이 없으니 OFF("0 0" 마무리) — 휴대폰이 있으면 휴대폰 차례(ARM 부터)
+            self._update(time.monotonic())       # 실물이 없으니 OFF("0 0" 마무리)
 
     def _neutral(self):
         """보드 줄이 없을 때의 값 — 스틱은 영점, 버튼은 안 누름, OFF."""
@@ -355,12 +363,11 @@ class JoyNode(Node):
         return self.ser is not None and self.data_since_open and now - self.line_t <= JOY_LIVE_S
 
     def _source(self, now):
-        """지금 조종하는 쪽 — 'joy'(실물 조이스틱, ★우선★) · 'phone'(휴대폰 무선) · None."""
-        if self._joy_live(now):
-            return 'joy'
-        if self.phone_addr is not None and now - self.phone_t <= wireless.PHONE_TIMEOUT_S:
-            return 'phone'
-        return None
+        """지금 조종하는 쪽 — Wi-Fi 모드는 'phone'(휴대폰이 살아 있으면), 비활성화 모드는 'joy'(실물 줄이 오면). 아니면 None."""
+        if self.use_hotspot:
+            alive = self.phone_addr is not None and now - self.phone_t <= wireless.PHONE_TIMEOUT_S
+            return 'phone' if alive else None
+        return 'joy' if self._joy_live(now) else None
 
     def _set_on(self, on, now):
         if on == self.on:
@@ -381,16 +388,14 @@ class JoyNode(Node):
         """보드 한 줄마다 · 휴대폰 한 줄마다 · 주기마다. 누가 조종하나 → 명령, 그리고 낼지 말지."""
         src = self._source(now)
         if src != self.source:
-            if self.source == 'phone' and src == 'joy':
-                self.get_logger().warning("실물 조이스틱이 붙었다 — 휴대폰 명령은 버린다 (우선순위 실물 > 휴대폰)")
-            elif self.source == 'phone' and src is None:
+            if self.source == 'phone' and src is None:
                 self.get_logger().warning(f"휴대폰 줄이 {wireless.PHONE_TIMEOUT_S}s 넘게 없다 — 끊긴 것으로 본다")
             elif src == 'phone':
-                self.get_logger().info("휴대폰 차례 — 앱이 OFF 를 한 번 보내야 ON 을 받는다" if not self.phone_armed
-                                       else "휴대폰 차례")
+                self.get_logger().info("휴대폰 조종 — 앱이 OFF 를 한 번 보내야 ON 을 받는다" if not self.phone_armed
+                                       else "휴대폰 조종")
             self.source = src
         if src != 'phone':
-            self.phone_armed = False         # 휴대폰 차례가 아니면 다시 ARM 부터 (ON 인 채로 넘어와 갑자기 가지 않게)
+            self.phone_armed = False         # 휴대폰이 끊기면 다시 ARM 부터 (ON 인 채로 다시 붙어 갑자기 가지 않게)
         if src == 'joy':
             on = bool(self.data[8])
         elif src == 'phone':
@@ -472,8 +477,6 @@ class JoyNode(Node):
             return wireless.format_reply(seq, self._phone_state(), self.estop, self._fb_now())
 
     def _phone_state(self):
-        if self.source == 'joy':
-            return 'JOY'
         if self.source == 'phone' and not self.phone_armed:
             return 'ARM'
         return 'ACTIVE' if (self.source == 'phone' and self.on) else 'READY'
@@ -482,17 +485,12 @@ class JoyNode(Node):
         return self.fb if self.fb_fresh() else None
 
     def describe_hotspot(self):
-        """화면 · 콘솔용 — 핫스팟 (짧게: 창 한 줄에 들어가게)."""
-        hs = self.hotspot
-        if hs is None:
-            return "📶 휴대폰 무선 조종 꺼짐 (hotspot:=false)"
-        state, detail = hs.describe()
+        """콘솔용 — 핫스팟 (Wi-Fi 모드만)."""
+        state, detail = self.hotspot.describe()
         return f"📶 핫스팟 {detail or state}"
 
     def describe_phone_link(self):
-        """화면 · 콘솔용 — 휴대폰 (주소 · 상태 · 받은 값). 무선 조종이 꺼져 있으면 ''."""
-        if self.hotspot is None:
-            return ""
+        """콘솔용 — 휴대폰 (주소 · 상태 · 받은 값). Wi-Fi 모드만."""
         now = time.monotonic()
         if self.phone_addr is None or now - self.phone_t > wireless.PHONE_HOLD_S:
             return "📱 휴대폰 없음"
@@ -500,10 +498,6 @@ class JoyNode(Node):
         p, s = self.phone_cmd
         return (f"📱 {self.phone_addr[0]} · {self._phone_state()} · {'ON' if self.phone_on else 'OFF'} · "
                 f"펄스 {signed2(p)} · 조향 {s:+d}°" + (f" · {age:.1f}s 조용" if age > wireless.PHONE_TIMEOUT_S else ""))
-
-    def describe_phone(self):
-        """콘솔(--nogui)용 한 줄 — 핫스팟 | 휴대폰."""
-        return " | ".join(t for t in (self.describe_hotspot(), self.describe_phone_link()) if t)
 
     # ── 우노 출력 → 화면 ─────────────────────────────────────────────────────
     def cb_enc(self, msg: Float64MultiArray):
@@ -519,11 +513,13 @@ class JoyNode(Node):
         """화면 · 콘솔용 한 줄 — 지금 /cmd_vel 을 어떻게 내고 있나."""
         src = self.source
         if src is None:
+            if self.use_hotspot:
+                return "📱 발행 안 함 — 휴대폰 없음"
             if self.ser is not None and not self.data_since_open:
                 return "발행 안 함 — 보드 줄 기다리는 중 (열면 보드가 리셋된다)"
             if self.ser is not None:
                 return "발행 안 함 — 보드에서 줄이 안 온다"
-            return "발행 안 함 (조이스틱 미연결 · 휴대폰 없음)"
+            return "발행 안 함 (조이스틱 미연결)"
         if src == 'phone' and not self.phone_armed:
             return "📱 발행 안 함 — 휴대폰 앱이 OFF 를 한 번 보내야 ON 을 받는다"
         if not self.on:
@@ -552,7 +548,7 @@ class JoyNode(Node):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  화면 (tool/joy.py 와 같은 모양)
+#  화면 (tool/joy.py 와 같은 모양) — ★Wi-Fi 비활성화 모드(실물 조이스틱)에서만★ 띄운다 (2026-12-01)
 # ══════════════════════════════════════════════════════════════════════════════
 def axis_to_screen(n):
     return (1 - n) / 2 * PAD
@@ -582,11 +578,6 @@ class JoyWindow:
         self.j318_label.pack(fill=tk.X)
         self.fb_label = tk.Label(info, text="", bg=BG, fg=TEXT, font=("Consolas", 12), anchor="w")
         self.fb_label.pack(fill=tk.X)
-        # 휴대폰 무선 조종 — 핫스팟 · 휴대폰을 따로 한 줄씩 (한 줄에 몰면 길어져 창이 늘었다 줄었다 한다)
-        self.hotspot_label = tk.Label(info, text="", bg=BG, fg=TEXT, font=("Consolas", 11), anchor="w")
-        self.hotspot_label.pack(fill=tk.X)
-        self.phone_label = tk.Label(info, text="", bg=BG, fg=TEXT, font=("Consolas", 11), anchor="w")
-        self.phone_label.pack(fill=tk.X)
         bottom = tk.Frame(root, bg=BG)
         bottom.pack(fill=tk.X, padx=16, pady=(4, 10))
         self.status = tk.Label(bottom, text="", bg=BG, fg=TEXT, font=("Consolas", 10), anchor="w")
@@ -667,26 +658,15 @@ class JoyWindow:
             on, cmd_text, status = n.on, n.describe_cmd(), n.current_status()
             j318 = n.on
             port = n.port
-            phone_src, phone_cmd = n.source == 'phone', n.phone_cmd
-            hotspot_text, phone_text = n.describe_hotspot(), n.describe_phone_link()
-        if phone_src:
-            # 휴대폰이 조종하는 동안 — 휴대폰이 보낸 값을 패드에 그린다 (보라색). 실물 조이스틱 줄은 오지 않는다.
-            # L 세로 = 목표 펄스(위 +), R 가로 = 조향(오른쪽 +) — 실물 스틱을 그만큼 민 것처럼 (stick_to_command 의 거꾸로)
-            p, s = phone_cmd
-            self._draw_pad(self.pad_l, 0.0, p / boards.PULSE_MAX, False, f"📱 펄스 {signed2(p)}", PHONE_COLOR)
-            self._draw_pad(self.pad_r, -s / boards.STEER_MAX, 0.0, False, f"📱 조향 {s:+d}°", PHONE_COLOR)
-        else:
-            self._update_pad(self.pad_l, x1, y1, k1, c["x1"], c["y1"])
-            self._update_pad(self.pad_r, x2, y2, k2, c["x2"], c["y2"])
+        self._update_pad(self.pad_l, x1, y1, k1, c["x1"], c["y1"])
+        self._update_pad(self.pad_r, x2, y2, k2, c["x2"], c["y2"])
         for name, value in (("SWA", swa), ("SWB", swb)):
             cv, oid = self.sw_ids[name]
             cv.itemconfig(oid, fill=PRESS_COLOR if value == 0 else IDLE_COLOR)
         self.on_label.config(text="ON" if on else "OFF", fg=OK_COLOR if on else PRESS_COLOR)
         self.cmd_label.config(text=f"/cmd_vel : {cmd_text}")
-        self.j318_label.config(text=f"/joy318 : 발행 중 ({'휴대폰' if phone_src else 'SWA'} ON — 자율주행 정지 · 출발 거절)"
+        self.j318_label.config(text="/joy318 : 발행 중 (SWA ON — 자율주행 정지 · 출발 거절)"
                                if j318 else "/joy318 : 안 냄", fg=WARN_COLOR if j318 else TEXT)
-        self.hotspot_label.config(text=hotspot_text)
-        self.phone_label.config(text=phone_text, fg=PHONE_COLOR if phone_src else TEXT)
         if n.estop:
             self.cmd_label.config(text="🛑 E-STOP 중 — arduino 가 /cmd_vel 을 막는다 (웹 · 채팅방에서 GO 로 해제)",
                                   fg=PRESS_COLOR)
@@ -704,15 +684,19 @@ class JoyWindow:
 
 
 def run_nogui(node, stop):
+    """1 초마다 상태 한 줄 — Wi-Fi 모드는 핫스팟 | 휴대폰, 비활성화 모드는 보드 줄 수 | 포트 상태."""
     last_lines = 0
     while not stop.is_set():
         stop.wait(1.0)
         with node.lock:
-            lines = node.joy_lines - last_lines
-            last_lines = node.joy_lines
-            text = (("🛑 E-STOP | " if node.estop else "")
-                    + f"{'ON ' if node.on else 'OFF'} /cmd_vel {node.describe_cmd()} | 보드 {lines}줄/s | "
-                    f"{node.current_status()[0]} | {node.describe_phone()}")
+            head = (("🛑 E-STOP | " if node.estop else "")
+                    + f"{'ON ' if node.on else 'OFF'} /cmd_vel {node.describe_cmd()} | ")
+            if node.use_hotspot:
+                text = head + f"{node.describe_hotspot()} | {node.describe_phone_link()}"
+            else:
+                lines = node.joy_lines - last_lines
+                last_lines = node.joy_lines
+                text = head + f"보드 {lines}줄/s | {node.current_status()[0]}"
         fb = node.fb if node.fb_fresh() else None
         text += f" | /enc_pot {fb[0]:+.0f} {fb[1]:+.0f}° 실측 {fb[2]:+.0f} {fb[3]:+.1f}°" if fb else " | /enc_pot ---"
         print(text, flush=True)
@@ -724,7 +708,9 @@ def main(args=None):
     argv = [a for a in argv if a != '--nogui']
     rclpy.init(args=argv)
     node = JoyNode()
-    if not nogui and not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
+    if node.use_hotspot:
+        nogui = True                         # ★Wi-Fi 모드는 조이스틱 창을 띄우지 않는다★ (2026-12-01 사용자 지정)
+    elif not nogui and not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
         node.get_logger().warning("화면(DISPLAY)이 없다 — --nogui 로 돈다")
         nogui = True
     executor = rclpy.executors.SingleThreadedExecutor()

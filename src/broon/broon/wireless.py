@@ -7,23 +7,26 @@ ROS 를 import 하지 않는다. joy 노드가 쓴다.
 2026-11-23 실기(사용자 PC · S25 Ultra) : 도우미로 손으로 켠 핫스팟(5 GHz 36ch)에 앱 v1.3 이 붙어 DHCP 10.42.0.x 를 받고
   "BRN1,…" 을 25.0 Hz · 빠짐 0 · 최대 간격 97 ms 로 보냈다. ⚠️ joy 노드와 함께(답 · 조종 · 켜고 끄기)는 아직 — 사용자가 직접 시험한다.
 
-흐름 (2026-11-23 사용자 지정)
-  · ★joy 노드가 켜지면 곧바로 이 PC 에 Wi-Fi 핫스팟(AP)을 만들고, joy 노드가 끝나면 내린다★ — joy 인자 hotspot(기본 true).
-    도중에 내려가 있으면(CHECK_S 마다 본다) 다시 만들고, 실패하면 RETRY_S 뒤 다시. hotspot:=false 면 만들지 않는다.
-  · 휴대폰 broon 앱 : 터치 모드의 Wi-Fi 단추 → AP_SSID 를 찾아 붙는다(Android WifiNetworkSpecifier) → AP_IP:UDP_PORT 로 명령.
-  · ★우선순위 : 실물 조이스틱 > 휴대폰★. 실물 조이스틱 줄이 오는 동안 휴대폰 명령은 버린다.
+흐름 (2026-11-23 사용자 지정, 2026-12-01 두 모드로 나눔 — 사용자 지정)
+  · ★Wi-Fi 모드(joy 인자 hotspot:=true, 런치 use_hotspot — 기본)★ : joy 노드가 켜지는 즉시 핫스팟(AP)을 만들고, 끝나면 내린다.
+    ★휴대폰만 조종한다 — 실물 조이스틱 포트는 열지 않고 joy 창도 띄우지 않는다★ (상태는 콘솔에 1 초마다 한 줄).
+    도중에 내려가 있으면(CHECK_S 마다 본다) 다시 만들고, 실패하면 RETRY_S 뒤 다시.
+  · Wi-Fi 비활성화 모드(hotspot:=false) : 실물 조이스틱 + 창만. 핫스팟 · UDP 없음.
+  · 휴대폰 broon 앱 : Wi-Fi 단추 → AP_SSID 를 찾아 붙는다(Android WifiNetworkSpecifier) → AP_IP:UDP_PORT 로 명령.
+    앱의 터치 모드 · 조이스틱 모드(휴대폰에 조이스틱 아두이노를 OTG 로 꽂음) 둘 다 같은 규약으로 보낸다.
   · 휴대폰 ON = 실물 조이스틱 SWA ON 과 같다 — /joy318 을 낸다(자율주행 정지 · 출발 거절).
   · SSID · 비밀번호는 코드에 둔다(사용자 지정 — ★공개 리포에 보인다★).
 
-핫스팟 — ★켜진 동안 이 PC 의 Wi-Fi 접속(무선 인터넷)은 끊긴다★ (2026-11-23 사용자 지정)
-  무선칩(Intel AX211, wlo1)을 핫스팟 전용으로 쓴다. 인터넷은 유선 · 테더링으로 받는다 — ★원격 E-STOP(estop)도 그쪽으로 붙어야 한다★.
-  joy 를 끝내 핫스팟을 내리면 NetworkManager 가 원래 Wi-Fi 에 다시 붙는다.
-  처음 설계(같은 칩에 가상 AP 인터페이스를 더 만들어 Wi-Fi 인터넷과 동시에)는 2026-11-23 실기에서 안 됐다 —
-  NetworkManager · wpa_supplicant 가 새 인터페이스를 managed 로 바꿔 올리는데 AX211 은 managed 를 하나만 허락한다(EBUSY).
+핫스팟 — ★USB 외장 무선랜(외장 안테나)에만 띄운다 · 내장 Wi-Fi 는 건드리지 않는다★ (2026-12-01 사용자 지정)
+  도우미가 sysfs 경로가 USB 인 무선 장치만 고른다(지금 RTL8822BU wlx1cbfce563fe2). 외장 무선랜이 없으면 만들지 않는다 —
+  RETRY_S 마다 다시 보므로 꽂으면 그때 켜진다. 내장 무선칩(Intel AX211, wlo1)의 Wi-Fi 인터넷 · 원격 E-STOP 은 그대로다.
+  (2026-11-23 ~ 11-30 은 내장칩을 핫스팟 전용으로 써서 켜진 동안 Wi-Fi 인터넷이 끊겼다. 같은 칩에 가상 AP 를 더 만드는
+   처음 설계는 AX211 이 managed 를 하나만 허락해(EBUSY) 안 됐다.)
   만들기 · 지우기는 root 가 필요하다 → 도우미 /usr/local/sbin/broon-ap (src/broon/hotspot/broon-ap)를 `sudo -n` 으로 부른다.
-  ★처음 한 번 사용자가★  sudo bash ~/hl_ws/src/broon/hotspot/setup_hotspot.sh
-      (iw 설치 · 도우미 설치 · sudoers 한 줄 · ufw 가 켜져 있으면 Wi-Fi 장치의 DHCP · DNS · UDP_PORT 허용). 도우미를 고치면 다시 돌린다.
-  규격 : WPA2-PSK (RSN · CCMP). 대역은 도우미가 고른다 — 5 GHz 36 → 149 → 2.4 GHz 6 (DFS 채널은 안 쓴다).
+  ★처음 한 번 · 도우미를 고칠 때 · 외장 랜카드를 바꿀 때 사용자가★  sudo bash ~/hl_ws/src/broon/hotspot/setup_hotspot.sh
+      (iw 설치 · 도우미 설치 · sudoers 한 줄 · ufw 가 켜져 있으면 외장 무선랜의 DHCP · DNS · UDP_PORT 허용).
+  규격 : WPA2-PSK (RSN · CCMP). 대역은 도우미가 고른다 — 5 GHz 36 → 149 → 2.4 GHz 6, 그 랜카드가 AP 를 못 띄우는 채널
+  (no IR · disabled · radar)은 시도 없이 건너뛴다(곧바로 켜지게).
   주소 : PC = AP_IP(10.42.0.1/24, NetworkManager 공유 모드) · 휴대폰은 DHCP 로 10.42.0.x. 인터넷은 나눠 주지 않는다(앱이 안 쓴다).
 
 UDP 규약 — ASCII, 데이터그램 하나 = 줄 하나 (끝 줄바꿈은 있어도 없어도 된다). PC 는 AP_IP 에만 묶는다(바깥 인터넷 쪽에서는 안 받는다).
@@ -35,7 +38,7 @@ UDP 규약 — ASCII, 데이터그램 하나 = 줄 하나 (끝 줄바꿈은 있�
       seq = 받은 그대로.  estop 0 · 1.  뒤 넷 = 우노 되먹임(/enc_pot) — 0.5 s 넘게 없으면 네 칸 모두 빈칸.
       state  READY  휴대폰이 조종할 수 있다 · 지금 OFF
              ACTIVE 휴대폰 명령을 /cmd_vel 로 낸다 (ON)
-             JOY    실물 조이스틱이 붙어 있다 — 휴대폰 명령은 버린다 (우선순위)
+             JOY    (2026-12-01 부터 내지 않는다 — Wi-Fi 모드는 실물 조이스틱을 쓰지 않는다. 앱 호환으로 규약에만 남긴다)
              ARM    처음 붙었거나 실물 조이스틱에서 넘어왔다 — on=0 을 한 번 받아야 ON 을 받는다
              BUSY   다른 휴대폰이 쥐고 있다 (마지막 줄 뒤 PHONE_HOLD_S 동안)
 """
@@ -146,7 +149,7 @@ class Hotspot:
                 # 화면 한 줄에 들어가게 짧게 (joy 창은 크기가 고정이다)
                 self.detail = f"켜짐 · {AP_SSID} · {'5 GHz' if band == 'a' else '2.4 GHz'} {ch}ch · {AP_IP}:{UDP_PORT}"
                 self.next_check = time.monotonic() + CHECK_S
-                self.log_info(f"📶 핫스팟 {self.detail} ({dev}) — 켜진 동안 이 PC 의 Wi-Fi 접속은 끊긴다")
+                self.log_info(f"📶 핫스팟 {self.detail} (외장 무선랜 {dev} — 내장 Wi-Fi 접속은 그대로)")
             else:
                 self.state = 'failed'
                 self.detail = self._why(code, out)

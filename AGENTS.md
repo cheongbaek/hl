@@ -26,10 +26,12 @@
 - **아두이노 스케치는 ino 파일만 쓴다 — 에이전트가 보드에 올리지 않는다**(2026-11-12 사용자 지시). 사용자가 VS Code 에서 관리하고
   Arduino IDE 에 복사 · 붙여넣기 해서 올린다 → 'ino 이름 = 폴더 이름' 규칙은 신경 쓰지 않는다.
   (R4 코어는 `~/.arduino15/packages/arduino/hardware/renesas_uno/1.6.0` 에 있다 — 핀 · 타이머 대응은 그 `variants/MINIMA` 에서 본다. `arduino-cli` 는 PATH 에 없다.)
-- ★**에이전트가 ROS2 를 띄워 시험할 때는 반드시 Wi-Fi(핫스팟) 끈 모드로**★ (2026-11-30 사용자 지시) — `one.launch.py use_hotspot:=false`
-  (축약어 `w1_off` · `w2_off`), `broon.launch.py use_hotspot:=false`, joy 를 따로 띄우면 `-p hotspot:=false`.
-  핫스팟이 켜지면 이 PC 의 Wi-Fi 접속이 끊겨 ★인터넷 · 원격 세션이 끊길 위험★이 있다(A3 '휴대폰 무선 조종'). 기본값이 true 라 인자를 빼먹으면 켜진다.
-  (ROS 실행 시험은 원래 사용자가 한다 — 2026-11-23. 에이전트가 띄울 일이 생기면 이 규칙을 지킨다.)
+- ★**에이전트의 시험은 이 PC 의 내장 Wi-Fi(wlo1 — 이 PC 의 인터넷 · 원격 세션)를 건드리지 않는다**★ (2026-11-30 · 12-01 사용자 지시).
+  핫스팟(Wi-Fi 모드)을 시험할 때는 ★USB 외장 무선랜으로만★ 한다 — 2026-12-01 부터 도우미 broon-ap 는 USB 무선 장치에만 핫스팟을 띄운다.
+  ★먼저 설치본이 새 도우미인지 볼 것★ : `diff src/broon/hotspot/broon-ap /usr/local/sbin/broon-ap` 가 다르면(옛 도우미는 첫 Wi-Fi 장치 =
+  내장 칩을 썼다) 사용자가 `sudo bash ~/hl_ws/src/broon/hotspot/setup_hotspot.sh` 를 다시 돌리기 전에는 Wi-Fi 모드를 띄우지 않는다
+  (그때는 `use_hotspot:=false` · `w1_off` · `w2_off` · `-p hotspot:=false`). 기본값이 true 라 인자를 빼먹으면 Wi-Fi 모드로 뜬다.
+  (ROS 실행 시험은 원래 사용자가 한다 — 2026-11-23. 실제 포트를 여는 arduino · gps 노드는 에이전트가 띄우지 않는다.)
 
 ## A1. 저장소 구조
 
@@ -218,21 +220,26 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
   ★재연결 때 영점은 다시 잡지 않는다★ — 연 뒤 첫 데이터 줄보다 먼저 온 `J,RESET` 은 '포트 열기 리셋'으로 넘기고, 줄이 흐르는 중에 온
   `J,RESET`(리셋 버튼)만 다시 잡는다. 연 뒤 보드 줄이 오기 전에는 아무것도 내지 않는다(끊기기 전 스틱 · ON 값이 남지 않게).
   `boards.probe` 는 모든 포트가 가려지면 바로 끝낸다(조이스틱을 이미 알 때 3.5 s 를 다 기다리지 않는다 — 재연결 ~3 s).
-- **휴대폰 무선 조종** (2026-11-23 — 정본은 `src/broon/broon/wireless.py` 머리말) : ★`broon/joy` 가 켜지면 곧바로★
-  Wi-Fi 핫스팟 `BRN-hl-l1QLctI38mzu`(WPA2-PSK CCMP, 비밀번호는 코드에 — 사용자 지정)를 만들고 ★joy 가 끝나면 내린다★
-  (인자 `hotspot` · launch `use_hotspot`, 기본 true — 사용자 지정). 도중에 내려가면 다시 만든다. false 면 만들지 않고, 지난번에 남은 것은 내린다.
-  ★켜진 동안 이 PC 의 Wi-Fi 접속은 끊긴다★ — 무선칩(wlo1)을 핫스팟 전용으로 쓴다(NetworkManager AP · 공유 10.42.0.1/24,
-  5 GHz 36 → 149 → 2.4 GHz 6). 인터넷 · 원격 E-STOP 은 유선 · 테더링으로 받는다. 내리면 원래 Wi-Fi 에 다시 붙는다 (2026-11-23 사용자 지정).
-  처음 설계(같은 AX211 에 가상 AP `broonap0` 를 더 — Wi-Fi 와 동시)는 2026-11-23 실기에서 실패했다 : NetworkManager · wpa_supplicant 가
-  새 인터페이스를 managed 로 올리는데 AX211 은 managed 1 개만 허락(EBUSY). 동시에 하려면 hostapd 가 필요하다 — 하지 않았다.
-  root 가 필요해 도우미 `src/broon/hotspot/broon-ap` 를 `sudo -n` 으로 부른다 — ★처음 한 번(도우미를 고칠 때마다)
-  `sudo bash ~/hl_ws/src/broon/hotspot/setup_hotspot.sh`★ (iw 설치 · /usr/local/sbin/broon-ap · sudoers 한 줄 · ufw 허용).
-  휴대폰 앱 → `10.42.0.1:47318` UDP `BRN1,seq,on,pulse,steer`(25 Hz, 0.3 s 끊기면 정지) / 답 `BRN1S,seq,state,estop,되먹임 4`.
-  ★우선순위 실물 조이스틱 > 휴대폰★(실물 줄이 1 s 안에 오면 휴대폰 버림), 휴대폰 ON = SWA ON(`/joy318`), 넘어오면 OFF 를 한 번 받아야 ON(ARM).
-  joy 창 : 휴대폰이 조종하는 동안 휴대폰이 보낸 값을 패드에 보라색으로 그린다(L 세로 = 펄스, R 가로 = 조향). 창 크기는 처음 배치로 고정하고
-  정보는 짧은 줄로 나눴다(/cmd_vel · /joy318 · /enc_pot · 핫스팟 · 휴대폰 · 상태) — 글자 길이로 창이 움직이지 않게 (2026-11-23 사용자 지적).
-  끄기 `use_hotspot:=false`(broon.launch · white1 one.launch — white1 은 2026-11-26 부터 넘긴다, 축약어 `w1_off`) · `-p hotspot:=false`.
-  white1 기본도 true — `w1` · 그냥 띄우면 핫스팟이 생기고 Wi-Fi 접속이 끊긴다.
+- **휴대폰 무선 조종 — 두 모드** (2026-11-23, ★2026-12-01 두 모드로 나눔★ — 정본은 `src/broon/broon/wireless.py` · `joy.py` 머리말)
+  · ★Wi-Fi 모드★(joy 인자 `hotspot` · launch `use_hotspot`, 기본 true — `w1` · `w2`) : joy 가 켜지는 즉시 핫스팟 `BRN-hl-l1QLctI38mzu`
+    (WPA2-PSK CCMP, 비밀번호는 코드에 — 사용자 지정)를 만들고 끝나면 내린다. ★휴대폰만 조종 — 실물 조이스틱 포트를 열지 않고(joy 는
+    `/joy_port` 를 안 듣고, arduino 는 구동 우노만 찾는다 — 판별 중 걸린 "J," 보드는 닫고 '쓰지 않는다'), 조이스틱 창도 띄우지 않는다★
+    (상태는 콘솔 1 초마다 한 줄). 도중에 내려가면 다시 만든다.
+  · Wi-Fi 비활성화 모드(`use_hotspot:=false` — `w1_off` · `w2_off`) : 실물 조이스틱 + 창만. 핫스팟 · UDP 없음, 지난번에 남은 핫스팟은 내린다.
+  · ★핫스팟은 USB 외장 무선랜(외장 안테나)에만★ — 도우미 `src/broon/hotspot/broon-ap` 가 sysfs 경로가 USB 인 무선 장치만 고른다
+    (지금 RTL8822BU `wlx1cbfce563fe2`, rtw_8822bu). ★내장 Wi-Fi(Intel AX211 `wlo1` — 이 PC 의 인터넷 · 원격 E-STOP)는 고르지 않는다★ —
+    외장 무선랜이 없으면 만들지 않고 30 s 마다 다시 본다. 대역 5 GHz 36 → 149 → 2.4 GHz 6, 그 랜카드가 AP 를 못 띄우는 채널(iw 의
+    no IR · disabled · radar)은 건너뛴다(곧바로 켜지게 — 국가 설정 00 에서 외장 랜카드는 36 · 149 · 6 모두 됨, 내장은 5 GHz 가 no IR).
+    NetworkManager AP · 공유 10.42.0.1/24. (2026-11-23 ~ 11-30 은 내장칩을 핫스팟 전용으로 써서 켜진 동안 Wi-Fi 인터넷이 끊겼다.
+    같은 AX211 에 가상 AP 를 더 만드는 처음 설계는 managed 1 개 제한(EBUSY)으로 실패했다.)
+  · root 가 필요해 도우미를 `sudo -n` 으로 부른다 — ★처음 한 번 · 도우미를 고칠 때 · 외장 랜카드를 바꿀 때
+    `sudo bash ~/hl_ws/src/broon/hotspot/setup_hotspot.sh`★ (iw 설치 · /usr/local/sbin/broon-ap · sudoers 한 줄 ·
+    ufw 가 켜져 있으면 외장 무선랜의 DHCP · DNS · UDP 47318 허용, 내장 무선에 넣었던 옛 규칙은 지움). 이 PC 는 ufw 가 켜져 있다.
+  · 휴대폰 앱(터치 · 조이스틱 모드 — 조이스틱 모드 = 휴대폰에 조이스틱 아두이노를 OTG 로 꽂음) → `10.42.0.1:47318` UDP
+    `BRN1,seq,on,pulse,steer`(25 Hz, 0.3 s 끊기면 정지) / 답 `BRN1S,seq,state,estop,되먹임 4` (state JOY 는 12-01 부터 내지 않는다).
+    휴대폰 ON = SWA ON(`/joy318`), 처음 붙으면 OFF 를 한 번 받아야 ON(ARM).
+  · joy 창(비활성화 모드만) : 창 크기는 처음 배치로 고정, 정보는 짧은 줄로(/cmd_vel · /joy318 · /enc_pot · 상태) — 글자 길이로 창이
+    움직이지 않게 (2026-11-23 사용자 지적). 휴대폰 값 표시(보라색 패드) · 핫스팟 · 휴대폰 줄은 12-01 에 지웠다(Wi-Fi 모드는 창이 없다).
 
 ### 원격 E-STOP (2026-11-19 — 정본은 `src/broon/broon/estop.py` 머리말)
 
@@ -282,6 +289,7 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
       2026-11-23 재연결(위 '아두이노 규약') : 가짜 포트로만 확인 — 우노 뺌 감지 0.01 s, 같은 이름 2.3 s · 다른 이름 2.7 s 에 다시 붙음, 끊긴 동안 명령 버림,
       다시 붙은 우노가 처음 받은 줄 `s` · `0 0`(E-STOP 중), 조이스틱 포트 사라짐 2.8 s · 새 이름 3.3 s, joy 는 ON · 스틱 민 채 빠져도 "0 0" 만 내고
       다시 열어 영점 그대로(밀린 스틱이 13 펄스로 계산됨), 리셋 버튼은 다시 잡음. ★실물 USB 뽑기 · 꽂기는 아직★.
+- [ ] **휴대폰 무선 조종 두 모드 · 외장 무선랜(2026-12-01)** : 확인은 아래 '시험' 기록. 실물 휴대폰 · 우노로는 사용자가 확인한다.
 - [ ] **휴대폰 무선 조종(2026-11-23)** : 확인한 것 — setup_hotspot.sh 설치, 도우미로 손으로 켠 핫스팟(wlo1 · 5 GHz 36ch)에
       앱 v1.3(S25 Ultra)이 붙어 DHCP 10.42.0.228 · UDP "BRN1" 25.0 Hz 빠짐 0 · 최대 간격 97 ms, 그동안 유선 테더링 인터넷 정상.
       joy 와 함께 : 사용자가 직접 시험해 ★값 송수신 정상★ (2026-11-23, 구동 우노 없이). 남은 것 — 실물 조이스틱을 꽂으면 JOY 로 바뀌는지 ·
@@ -384,6 +392,10 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
   ★`w1` · `w1_off` · `w2` · `w2_off`★ (옛 이름은 없앴다 — 아래 11-26 기록의 이름은 그때 것).
   메뉴 축약어 ★`w1p` · `w2p`★ = `ros2 run white1 prompt` · `ros2 run white2 prompt`(별 터미널).
   정리 축약어 ★`fuck`★ = `ros2 run broon kill`.
+- 2026-12-01 : **white1 · white2 의 Wi-Fi 핫스팟은 실행 즉시**, ★Wi-Fi 모드(use_hotspot true)에서는 실물 조이스틱을 잡으려 하지 않고
+  조이스틱 창도 띄우지 않는다★(휴대폰만 — 창의 휴대폰 표시 코드는 지움). ★핫스팟은 반드시 USB 외장 무선랜(외장 안테나)으로만★ —
+  내장 Wi-Fi 는 건드리지 않는다(시험도). ufw 허용은 외장 무선랜으로 옮기고 내장 무선의 옛 규칙은 지운다.
+  휴대폰 앱 조이스틱 모드(휴대폰 + 조이스틱 아두이노 OTG)도 Wi-Fi 로 PC 를 조종하게 — 앱은 yskim PC 에서 고치고 APK 다시 빌드(그쪽 세션).
 
 ## A7. 관련 저장소 · 세션
 

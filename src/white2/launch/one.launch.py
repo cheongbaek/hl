@@ -3,8 +3,8 @@
 """
 one.launch.py ― white2 통합 런치 (듀얼 GPS · 전방 + 후방 안테나 — GPS · 아두이노 · 조이스틱 · 매핑 · 주행 · 주행 기록)
 ════════════════════════════════════════════════════════════════════════════════
-    ros2 launch white2 one.launch.py                         (휴대폰 무선 조종 켬 — 기본)
-    ros2 launch white2 one.launch.py use_hotspot:=false      (핫스팟 · 휴대폰 조종 없이, Wi-Fi 접속 유지)
+    ros2 launch white2 one.launch.py                         (★Wi-Fi 모드★ — 외장 USB 무선랜 핫스팟 · 휴대폰 조종, 기본)
+    ros2 launch white2 one.launch.py use_hotspot:=false      (Wi-Fi 비활성화 모드 — 실물 조이스틱 + 조이스틱 창)
     ros2 run white2 prompt               ← ★별 터미널★ 에서 (메뉴는 표준입력이 필요하다)
     ros2 run broon check --dual          ← 띄우기 전에 장치 연결 점검 (전방 · 후방 GPS · 구동 아두이노 · 조이스틱)
     ros2 run broon gps_setting           ← 전방 · 후방에 어느 GPS(칩 ID)를 달았는지 설정 (GUI)
@@ -14,9 +14,10 @@ one.launch.py ― white2 통합 런치 (듀얼 GPS · 전방 + 후방 안테나 
 띄우는 것 — ★white1 one.launch.py 와 같다★ (GPS 가 듀얼인 것, driving · mapping 이 white2 인 것만 다르다)
     broon/gps       전방 + 후방 GPS(배치 설정의 칩 ID) + NTRIP RTK 보정 → /gps_dual · /gps_pvt · /gps_pvt_rear · /fix  (dual:=true)
     broon/arduino   아두이노 판별("J," = 조이스틱, 나머지 = 구동) · /cmd_vel → 구동 우노 · 우노 출력 → /enc_pot
-    broon/joy       조이스틱 → /cmd_vel (SWA ON 일 때만) · /joy318 + 화면 (use_joy_gui:=false 면 창 없이)
-                    use_hotspot(기본 true) = joy 가 켜질 때 Wi-Fi 핫스팟을 만들고 끝날 때 내린다 → 휴대폰 broon 앱 무선 조종.
-                    ★켜진 동안 이 PC 의 Wi-Fi 접속이 끊긴다★ (broon/wireless.py 머리말). false 면 핫스팟 · 휴대폰 조종 없음
+                    (Wi-Fi 모드에서는 구동 우노만 찾고 조이스틱 보드는 쓰지 않는다)
+    broon/joy       ★Wi-Fi 모드(use_hotspot, 기본 true)★ : 띄우는 즉시 외장 USB 무선랜에 핫스팟 → 휴대폰 broon 앱(터치 ·
+                    조이스틱 모드)만 /cmd_vel · /joy318. 실물 조이스틱 · 조이스틱 창은 쓰지 않는다. 내장 Wi-Fi(인터넷)는 그대로.
+                    use_hotspot:=false : 실물 조이스틱 → /cmd_vel (SWA ON 일 때만) · /joy318 + 창 (use_joy_gui:=false 면 창 없이)
     broon/hud       센서 상태 화면 ★듀얼 판(dual:=true)★ — 전방 · 후방 RTK 상태 · 안테나 간격 · 자세 방식 · 주행 · 조향
                     (use_hud:=false 로 끈다)
     white2/driving  상태기계 + 듀얼 GPS 헤딩(선 채로 확정, 매 측위 후방→전방) + 경로추종 (black v6.7.3 제어 — white1 과 같은 값)
@@ -66,9 +67,9 @@ ARGS = [
     ('ntrip', 'true', bool, 'NGII VRS NTRIP 보정 받기'),
     ('drive_port', '', str, '구동 우노 포트. 비우면 판별 ("J," 를 보내지 않는 아두이노)'),
     ('joy_port', '', str, '조이스틱 포트. 비우면 판별 ("J," 를 보내는 아두이노)'),
-    ('use_joy_gui', 'true', bool, '조이스틱 화면'),
-    ('use_hotspot', 'true', bool, '휴대폰 무선 조종 — joy 가 켜질 때 핫스팟을 만들고 끝날 때 내린다 '
-                                  '(켜진 동안 이 PC 의 Wi-Fi 접속은 끊긴다 · 처음 한 번 setup_hotspot.sh)'),
+    ('use_joy_gui', 'true', bool, '조이스틱 화면 — Wi-Fi 비활성화 모드(use_hotspot:=false)에서만. Wi-Fi 모드는 늘 창 없음'),
+    ('use_hotspot', 'true', bool, 'Wi-Fi 모드 — 띄우는 즉시 외장 USB 무선랜에 핫스팟 · 휴대폰 조종만 (실물 조이스틱 · '
+                                  '창 안 씀, 내장 Wi-Fi 그대로 · 처음 한 번 setup_hotspot.sh). false = 실물 조이스틱 + 창'),
     ('use_hud', 'true', bool, 'HUD 창(듀얼 판) — 전방 · 후방 RTK 상태 · 안테나 간격 · 주행 · 조향 (broon/hud)'),
     ('use_record', 'true', bool, '자율주행 기록(route_*.csv). 자율주행 구간에서만 파일이 생긴다'),
     ('record_dir', '', str, '주행 기록 폴더. 비우면 <ws>/src/broon/ros2bag'),
@@ -86,7 +87,8 @@ def generate_launch_description():
     gps = Node(package=HW_PKG, executable='gps', name='gps_node', output='screen', additional_env=NODE_ENV,
                parameters=[{'dual': True, 'ntrip': p('ntrip')}])
     arduino = Node(package=HW_PKG, executable='arduino', name='arduino', output='screen', additional_env=NODE_ENV,
-                   parameters=[{'drive_port': p('drive_port'), 'joy_port': p('joy_port')}])
+                   parameters=[{'drive_port': p('drive_port'), 'joy_port': p('joy_port'),
+                                'hotspot': p('use_hotspot')}])
     joy_params = [{'hotspot': p('use_hotspot')}]
     joy_gui = Node(package=HW_PKG, executable='joy', name='joy', output='screen', additional_env=NODE_ENV,
                    parameters=joy_params, condition=IfCondition(LaunchConfiguration('use_joy_gui')))
