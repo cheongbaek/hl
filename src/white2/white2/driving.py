@@ -3,45 +3,63 @@
 """
 driving.py ― 1/5카 GPS 경로추종, ★듀얼 GPS(전방 + 후방 안테나) · IMU 없음★ [white2]
 ════════════════════════════════════════════════════════════════════════════════
-    ros2 run white2 driving         (one_launch.py 가 띄운다)
+    ros2 run white2 driving         (one.launch.py 가 띄운다)
 
-white1/driving.py(단일 GPS)와 같은 뼈대다 — 경로추종 제어(black_ws22 v6.7.3) · 경로 CSV · 순환(return) ·
-km/h 명령 · GPS 속도는 그대로이고, ★위치 · 헤딩을 내는 방법★ 만 다르다. 제어 설명은 white/driving.py 머리말.
+white1/driving.py(단일 GPS)와 같은 뼈대다 — ★경로추종 제어(black_ws22 v6.7.3)와 튜닝값 · 경로 CSV · 순환(return) ·
+펄스 명령 · 조향 보정 · 조이스틱 개입 · E-STOP 은 white1 그대로★ 이고, ★위치 · 헤딩을 내는 방법★ 만 다르다
+(2026-11-30 white1 과 비교 시험을 하려고 broon 규약으로 다시 만들었다 — 사용자 지정). 제어 설명은 white/driving.py 머리말.
 
-white1 대비 달라진 것
-  · GPS 두 대 — ★1번(전방)은 앞쪽, 2번(후방)은 뒷차축 위★ (배치는 broon 의 gps_setting.json).
-    broon/gps 가 같은 측위 시각(iTOW)끼리 짝지어 /gps_dual 로 준다.
-  · ★헤딩 = 후방 안테나 → 전방 안테나 방향★ (pose.DualPose). 서 있어도 나온다.
-    ★둘 다 RTK Fixed 이고 두 점 거리가 antenna_base_m ± base_tol_m 일 때만★ 이 방법으로 헤딩을 잡는다.
+white1 과 같은 것 (값까지 — 런치 기본값도 같다)
+  · 명령 /cmd_vel (Int32MultiArray) = [목표 펄스 0 ~ 92, 목표 조향각 −21 ~ 21 (★− 좌 · + 우★)] — broon/arduino 가 우노로.
+    안에서는 black 그대로 m/s · 도(+ 좌), send() 에서 바꾼다. 펄스 = m/s × pulse_per_mps(45 — white1 과 같게 둔다.
+    11-26 white1 기록으로는 ≈ 36.5 였다 : 2026-11-30 사용자 결정 — 비교가 끝난 뒤 둘 다 함께 고친다).
+    cruise_pulse 75 · min_pulse 50, 조향 보정 중립(트림 0 · 게인 1.0 · 상한 21°).
+  · 경로 CSV = ★전방 안테나가 지나간 궤적★ (white1 mapping 과 같은 양식 · 뜻) — 고를 때 같은 견인 기하로
+    ★뒷차축 궤적으로 바꿔★ 따라간다(antenna_path_to_rear). 전방 안테나 → 뒷차축 거리 = antenna_base_m + rear_antenna_offset_m.
+    그래서 white1 이 만든 지도를 그대로 달릴 수 있다(prompt 가 GUI 로 아무 폴더의 CSV 나 고른다).
+  · /joy318 (조이스틱 SWA ON)을 들으면 곧바로 IDLE — /cmd_vel 을 그친다. ON 인 동안 출발 거절.
+    /estop 1 이면 자율주행 종료(DRIVE_DONE), 1 인 동안 출발 거절.
+
+white1 과 다른 것
+  · GPS 두 대 — 전방(앞쪽) · 후방(뒷차축 위) (배치는 broon 의 gps_setting.json — 칩 ID).
+    broon/gps(dual:=true)가 같은 측위 시각(iTOW)끼리 짝지어 /gps_dual 로 준다.
+  · ★헤딩 = 후방 안테나 → 전방 안테나 방향, 매 측위(10 Hz)마다★ (pose.DualPose). 서 있어도 나온다.
+    '이전 점 → 지금 점'(white1 의 견인 기하)이 아니라 ★같은 시각의 두 안테나 자리★ 로 잡는다.
+    ★둘 다 dual_min_quality(기본 RTK Float) 이상이고 두 점 거리가 antenna_base_m ± base_tol_m 일 때★ 이 방법을 쓴다
+    (2026-11-30 사용자 지정 — Float 도 듀얼. 4 로 주면 전처럼 둘 다 Fixed 일 때만).
     두 점 잡음 1.5 cm · 간격 1 m 면 한 표본 ±1.2° — 평활 계수 0.7 로 조금 눌렀다.
-  · ★출발 : 직진 구간이 없다.★ 둘 다 Fixed 가 아니면 출발을 거절한다. DRIVE_HEADING 에서는 ★선 채로★
-    듀얼 헤딩 표본 HEAD_AVG_N 개(1초)를 모아 평균으로 확정하고 곧바로 경로추종에 들어간다.
+  · ★출발 : 직진 구간이 없다.★ 둘 다 Fixed · 간격 정상이 아니면 출발을 거절한다. DRIVE_HEADING 에서는 ★선 채로★
+    둘 다 Fixed 인 듀얼 헤딩 표본 HEAD_AVG_N 개(1초)를 모아 평균으로 확정하고 ★선 자리에서★ 경로추종에 들어간다
+    (램프로 0 에서 출발 — white1 은 50 펄스로 곧게 굴러가며 헤딩을 잡은 뒤 이어서 달린다).
     이때 잰 두 안테나 간격의 평균을 알린다 — antenna_base_m 을 그 값으로 맞출 것.
-  · ★주행 중 한쪽이 Float · 두절이어도 계속 간다★ — Fixed 가 유지된 쪽을 기준으로 삼는다(pose.py 머리말).
-      후방만 Fixed → 위치 = 후방, 헤딩 = 후방 안테나의 이동 방향으로 잇는다.
-      전방만 Fixed → 전방 안테나 궤적으로 후방 자리 · 헤딩을 잇는다(white1 과 같은 견인 기하).
+  · ★한쪽이 듀얼 등급 미만 · 두절이거나 간격이 틀리면(오고정)★ 믿을 수 있는 쪽 하나로 계속 간다(pose.py 머리말).
+      후방만 → 위치 = 후방, 헤딩 = 후방 안테나의 이동 방향으로 잇는다.
+      전방만 → 전방 안테나 궤적으로 후방 자리 · 헤딩을 잇는다(white1 과 같은 견인 기하).
     믿는 쪽에서 헤딩 방향으로 antenna_base_m 떨어진 곳이 다른 안테나 자리다(사용자 표현 '1 m 보간').
-    둘 다 Float 이거나 ★둘 다 Fixed 인데 간격이 안 맞으면(한쪽 오고정)★ 직전 자세에서 예측한 자리에 가까운 쪽을 쓴다.
+    등급이 같으면 직전 자세에서 예측한 자리에 가까운 쪽을 쓴다.
     둘 다 run_min_quality(기본 Float) 미만이거나 두절이면 서서 기다렸다 그 자리에서 재개한다.
-  · 속도 = 후방 GPS 지면속도(= 뒷차축 속도). 후방이 없으면 전방.
+  · 속도 = 후방 GPS 지면속도(= 뒷차축 속도). 후방이 없으면 전방. (white1 은 전방 — 선회 중 조금 크다)
   · 제어 기준점 = 뒷차축 = 후방 안테나에서 rear_antenna_offset_m 뒤(기본 0 — 후방 안테나가 뒷차축 바로 위).
 
 토픽
-  구독  /gps_dual (broon/gps — GPS_DUAL 규약 14칸) · /drive_cmd
-  발행  /cmd_vel_raw (Twist: linear.x ★km/h★, angular.z deg ★+ 좌 / − 우★)   /control_state (Bool)
+  구독  /gps_dual (broon/gps — GPS_DUAL 규약 14칸) · /drive_cmd · /joy318 (Int32) · /estop (Int32 래치)
+  발행  /cmd_vel (Int32MultiArray: [펄스 0~92, 조향 −21~21 ★− 좌 · + 우★])   /control_state (Bool)
         /drive_state · /drive_event · /drive_status (String)   /driving_debug (Float64MultiArray, black 0~26)
         /ego_state (Float64MultiArray: 뒷차축 x, y [m], 헤딩 [deg], 속도 [m/s], 뒷차축 위도, 경도,
                     자세 방식(0 없음 · 1 전방만 · 2 후방만 · 3 듀얼), 이번에 잰 안테나 간격 [m])
         /mapping_cmd (Bool)   /route_dir (String)
+  주행 기록은 broon/record(mode:=drive)가 이 토픽들로 남긴다 — one.launch.py 가 함께 띄운다.
 
 상태기계
       IDLE ──(MAP_START)──▶ MAP ──(MAP_STOP)──▶ IDLE
       IDLE ──(경로 + DRIVE_START, ★둘 다 Fixed · 간격 정상일 때만★)──▶ DRIVE_HEADING ──(1초 평균)──▶ DRIVE_RUN
-                                  DRIVE_DONE ◀──(도착 · 이탈 · STOP · 헤딩 실패)   ※ 순환 경로는 도착 없음
+                                  DRIVE_DONE ◀──(도착 · 이탈 · STOP · E-STOP · 헤딩 실패)   ※ 순환 경로는 도착 없음
                                    속도 0, 조향 0 → GPS 속도가 2 s 동안 0 이면 IDLE (prompt 메뉴 복귀)
+      어느 상태든 /joy318 → IDLE (조이스틱이 차를 쥔다)
 
-⚠️ 실차 미검증 — 가상 차량 시뮬레이션으로만 확인했다. 실측해서 넣을 값 : antenna_base_m(두 안테나 간격 — 출발 때
-   알려 주는 실측 평균으로), rear_antenna_offset_m, WHEELBASE_M 0.73(레거시 코드 값), 조향 부호 · 눈금(새 아두이노).
+⚠️ 실차 미검증 — 가상 차량 시뮬레이션으로만 확인했다(11-30 판은 문법 검사 · 빌드 · 순수 계산 시험만). 실측해서 넣을 값 :
+   antenna_base_m(두 안테나 간격 — 출발 때 알려 주는 실측 평균으로), rear_antenna_offset_m, WHEELBASE_M 0.73(레거시 코드 값),
+   두 안테나가 차체 중심선 위에 있는지(옆으로 비켜 있으면 듀얼 헤딩에 그만큼 고정 오차가 생긴다).
    ⚠️ Fixed 라도 틀릴 수 있다(AGENTS.md GPS 시험: 10분간 1.3 m 틀린 Fixed) — 간격 검사가 그 방어다.
 """
 
@@ -53,26 +71,28 @@ import time
 
 import rclpy
 import rclpy.executors
-from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from std_msgs.msg import Bool, Float64MultiArray, String
+from std_msgs.msg import Bool, Float64MultiArray, Int32, Int32MultiArray, String
 
+from broon.boards import CMD_TOPIC, ESTOP_TOPIC, JOY318_TOPIC, PULSE_MAX, STEER_MAX
 from broon.gpsdev import GPS_DUAL_FIELDS, GPS_DUAL_TOPIC, Q_FIXED, Q_FLOAT, Q_LABEL, Q_NONE
 from white2 import paths
-from white2.pose import MODE_DUAL, MODE_LABEL, MODE_NONE, DualPose, wrap180 as _wrap180
+from white2.pose import MODE_DUAL, MODE_LABEL, MODE_NONE, DualPose, FrontTracker, wrap180 as _wrap180
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  차량 · 속도
+#  차량 · 속도 (white1 과 같은 값 — 비교 시험)
 # ══════════════════════════════════════════════════════════════════════════════
 WHEELBASE_M = 0.73           # 휠베이스 [m] (black)
-STEER_MAX_DEG = 20.0         # ROS측 조향 클램프 (black, v6 눈금)
-CRUISE_KMH = 6.0             # ★순항 상한 [km/h]★ (white 1.8 m/s = 6.5 km/h → 정수 6)
-MIN_KMH = 4.0                # 주행 중 최저 속도 (black 1.0 m/s = 3.6 km/h → 정수 4)
-MAX_KMH = 16.0               # 아두이노 규약 상한 (broon/arduino.py)
+STEER_MAX_DEG = float(STEER_MAX)   # 조향 클램프 21° — 우노 규약 상한 (black 은 20)
+PULSE_PER_MPS = 45.0         # ★1 m/s = 몇 펄스★ (white1 과 같게 — 11-26 기록 실측 ≈ 36.5, 비교 뒤 함께 고친다)
+CRUISE_PULSE = 75            # ★순항 상한 [펄스]★ (white1 과 같다)
+MIN_PULSE = 50               # 주행 중 최저 속도 [펄스] (white1 과 같다)
+JOY_ON_GAP_S = 0.5           # /joy318 을 이만큼 안에 들었으면 '조이스틱 ON' (joy 가 0.1 s 마다 낸다)
 ANTENNA_BASE_M = 1.0         # ★전방 ↔ 후방 안테나 간격★ (사용자 지정 2026-11-11 — 출발 때 알려 주는 실측값으로 고칠 것)
 BASE_TOL_M = 0.20            # 두 점 거리가 간격에서 이만큼 넘게 벗어나면 한쪽 오고정으로 본다
 REAR_ANTENNA_OFFSET_M = 0.0  # 후방 안테나가 뒷차축보다 앞에 있는 거리 (0 = 바로 위)
+DUAL_MIN_QUALITY = Q_FLOAT   # ★둘 다 이 품질 이상이면 듀얼 헤딩★ (2026-11-30 사용자 지정 — Float 도. 4 = 둘 다 Fixed 만)
 SAFE_STOP_SPEED = 0.08       # 정지로 간주하는 미세속도 (black)
 GPS_STOP_SPEED = 0.12        # [m/s] GPS 지면속도가 이 밑이면 '섰다' (정지 잡음 0.01~0.06 m/s)
 
@@ -128,9 +148,9 @@ PREDICT_HORIZON_S = 0.50     # 조향지연 실측 0.45~0.55 s (black 0703 · 07
 PREDICT_MAX_YAW_RAD = 0.60
 OMEGA_N_MAX = 0.95
 OMEGA_N_MAX_NO_IMU = 0.80
-STEER_PLANT_GAIN_L = 0.85    # 좌회전 실효게인
-STEER_PLANT_GAIN_R = 0.82    # 우회전 실효게인
-STEER_TRIM_DEG = -1.5        # 직진 쏠림 트림 (black 0703 실측)
+STEER_PLANT_GAIN_L = 1.0     # 좌회전 실효게인 — ★중립★ (white1 과 같다. black 0.85 는 옛 조향 실측)
+STEER_PLANT_GAIN_R = 1.0     # 우회전 실효게인 — ★중립★ (black 0.82)
+STEER_TRIM_DEG = 0.0         # 직진 쏠림 트림 — ★중립★ (black 0703 실측 −1.5)
 V_SCHED_TAU = 0.30
 LFD_RATE_UP = 0.9
 LFD_RATE_DOWN = 2.0
@@ -305,22 +325,64 @@ def read_route_csv(path):
     return pts, loop, rev, zones
 
 
+def antenna_path_to_rear(pts_xy, base_m, loop=False):
+    """전방 안테나 궤적 [(x, y)] → 뒷차축 궤적 (같은 개수). ★white1/driving.py 와 같은 함수★ — 같은 지도를
+    두 패키지가 같은 기준 경로로 따라가게 한다(비교 시험). 한쪽을 고치면 다른 쪽도 고친다.
+
+    뒷차축은 안테나에 끌려가는 점이다(pose.FrontTracker). 첫 헤딩은 처음 0.5 m 움직인 방향으로 잡고,
+    그 전의 점들은 그 헤딩으로 한꺼번에 옮긴다. 순환이면 두 바퀴를 돌려 둘째 바퀴 값을 쓴다."""
+    n = len(pts_xy)
+    if n < 2 or base_m <= 0.0:
+        return list(pts_xy)
+    seq = list(pts_xy) * (2 if loop else 1)
+    tr = FrontTracker(base_m)
+    out, pending = [], []
+    for fx, fy in seq:
+        if not tr.ready:
+            pending.append((fx, fy))
+            if not tr.feed(fx, fy, auto_init=True):
+                continue
+            h = math.radians(tr.heading)
+            ox, oy = base_m * math.cos(h), base_m * math.sin(h)
+            out.extend((px - ox, py - oy) for px, py in pending)
+            pending = []
+            continue
+        tr.feed(fx, fy)
+        out.append(tr.rear())
+    if pending:      # 0.5 m 도 안 움직인 짧은 경로 — 처음 → 끝 방향으로 옮긴다
+        (x0, y0), (x1, y1) = pending[0], pending[-1]
+        d = math.hypot(x1 - x0, y1 - y0) or 1.0
+        out.extend((px - base_m * (x1 - x0) / d, py - base_m * (y1 - y0) / d) for px, py in pending)
+    return out[-n:]
+
+
 class DrivingNode(Node):
     def __init__(self):
         super().__init__('driving_node')
         self.declare_parameter('data_dir', '')
-        self.declare_parameter('cruise_kmh', CRUISE_KMH)
-        self.declare_parameter('min_kmh', MIN_KMH)
+        self.declare_parameter('cruise_pulse', CRUISE_PULSE)
+        self.declare_parameter('min_pulse', MIN_PULSE)
+        self.declare_parameter('pulse_per_mps', PULSE_PER_MPS)
+        self.declare_parameter('steer_trim_deg', STEER_TRIM_DEG)
+        self.declare_parameter('steer_gain_l', STEER_PLANT_GAIN_L)
+        self.declare_parameter('steer_gain_r', STEER_PLANT_GAIN_R)
         self.declare_parameter('run_min_quality', RUN_MIN_QUALITY)   # 3 = Float 여도 계속, 4 = Fixed 에서만 주행
+        self.declare_parameter('dual_min_quality', DUAL_MIN_QUALITY)  # 3 = Float 도 듀얼 헤딩, 4 = 둘 다 Fixed 일 때만
         self.declare_parameter('antenna_base_m', ANTENNA_BASE_M)
         self.declare_parameter('base_tol_m', BASE_TOL_M)
         self.declare_parameter('rear_antenna_offset_m', REAR_ANTENNA_OFFSET_M)
         self.declare_parameter('wp_reach_m', WP_REACH_M)
         self.declare_parameter('cte_deviation_m', CTE_DEVIATION_M)
         self.data_dir = paths.data_dir(str(self.get_parameter('data_dir').value))
-        self.max_speed = min(MAX_KMH, float(self.get_parameter('cruise_kmh').value)) / 3.6
-        self.min_speed = min(float(self.get_parameter('min_kmh').value) / 3.6, self.max_speed)
+        self.ppm = max(1.0, float(self.get_parameter('pulse_per_mps').value))
+        self.cruise_pulse = max(1, min(PULSE_MAX, int(self.get_parameter('cruise_pulse').value)))
+        self.max_speed = self.cruise_pulse / self.ppm
+        self.min_speed = min(max(0, int(self.get_parameter('min_pulse').value)) / self.ppm, self.max_speed)
+        self.steer_trim = float(self.get_parameter('steer_trim_deg').value)
+        self.steer_gain_l = max(0.5, float(self.get_parameter('steer_gain_l').value))
+        self.steer_gain_r = max(0.5, float(self.get_parameter('steer_gain_r').value))
         self.run_min_q = max(1, min(Q_FIXED, int(self.get_parameter('run_min_quality').value)))
+        self.dual_min_q = max(Q_FLOAT, min(Q_FIXED, int(self.get_parameter('dual_min_quality').value)))
         self.ant_base = float(self.get_parameter('antenna_base_m').value)
         self.base_tol = float(self.get_parameter('base_tol_m').value)
         self.rear_off = float(self.get_parameter('rear_antenna_offset_m').value)
@@ -355,7 +417,7 @@ class DrivingNode(Node):
         self.gps_speed_t = 0.0
         self.speed_ms = 0.0           # 제어용 속도 (GPS 지면속도 저역통과)
         self._v_at_pos = 0.0          # 마지막 자세 갱신 때의 속도
-        self.fix_ok = False           # 지금 둘 다 RTK Fixed 이고 간격이 맞는가 (= 듀얼 헤딩이 나오는가)
+        self.fix_ok = False           # 지금 둘 다 RTK Fixed 이고 간격이 맞는 듀얼 해인가 (= 출발 · 첫 헤딩 조건)
         self.jump_recover = 0
         self._head_samples = []       # DRIVE_HEADING — (듀얼 헤딩, 잰 간격)
         self._head_locked = False
@@ -369,10 +431,12 @@ class DrivingNode(Node):
         self._done_zero_t = None
 
         self._last_evt = {}
+        self.joy_t = -1e9             # 마지막 /joy318 (조이스틱 SWA ON)
+        self.estop = False            # /estop 1 — 원격 E-STOP
         self.reset_controller()
 
         qos_latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.pub_cmd = self.create_publisher(Twist, '/cmd_vel_raw', 10)
+        self.pub_cmd = self.create_publisher(Int32MultiArray, CMD_TOPIC, 10)
         self.pub_ctrl = self.create_publisher(Bool, '/control_state', 10)
         self.pub_state = self.create_publisher(String, '/drive_state', 10)
         self.pub_event = self.create_publisher(String, '/drive_event', 50)
@@ -383,15 +447,20 @@ class DrivingNode(Node):
         self.pub_dir = self.create_publisher(String, '/route_dir', qos_latched)
         self.create_subscription(Float64MultiArray, GPS_DUAL_TOPIC, self.cb_dual, 20)
         self.create_subscription(String, '/drive_cmd', self.cb_drive_cmd, 10)
+        self.create_subscription(Int32, JOY318_TOPIC, self.cb_joy318, 10)
+        self.create_subscription(Int32, ESTOP_TOPIC, self.cb_estop, qos_latched)
         self.create_timer(1.0 / CONTROL_HZ, self.loop)
         self.create_timer(0.2, self.publish_state)
         self.pub_dir.publish(String(data=self.data_dir))
 
         self.get_logger().info(
-            f"🚀 driving [white2 — 듀얼 GPS(전방 + 후방), IMU 없음] 순항 {self.max_speed * 3.6:.0f} km/h · "
-            f"최저 {self.min_speed * 3.6:.0f} km/h · 출발은 둘 다 RTK Fixed 에서만, 주행 중 한쪽이라도 "
-            f"{Q_LABEL[self.run_min_q]} 이상이면 계속 · 안테나 간격 {self.ant_base:.2f} ± {self.base_tol:.2f} m · "
-            f"도착 {self.wp_reach} m · 이탈 {self.cte_dev} m | 경로 폴더 {self.data_dir}")
+            f"🚀 driving [white2 — 듀얼 GPS(전방 + 후방), IMU 없음] 순항 {self.cruise_pulse} 펄스 · "
+            f"최저 {self.min_speed * self.ppm:.0f} 펄스 (1 m/s = {self.ppm:g} 펄스, 추정) · "
+            f"조향 트림 {self.steer_trim:+.1f}° 게인 좌 {self.steer_gain_l:g} 우 {self.steer_gain_r:g} · "
+            f"출발은 둘 다 RTK Fixed 에서만, 듀얼 헤딩은 둘 다 {Q_LABEL[self.dual_min_q]} 이상, 주행 중 한쪽이라도 "
+            f"{Q_LABEL[self.run_min_q]} 이상이면 계속 · 안테나 간격 {self.ant_base:.2f} ± {self.base_tol:.2f} m "
+            f"(뒷차축 = 후방 안테나 뒤 {self.rear_off:.2f} m) · 도착 {self.wp_reach} m · 이탈 {self.cte_dev} m | "
+            f"경로 폴더 {self.data_dir}")
 
     def reset_controller(self):
         """black load_waypoints 가 주행마다 지우던 제어 상태."""
@@ -467,12 +536,14 @@ class DrivingNode(Node):
         r = (*latlon_to_xy(d[7], d[8], self.lat0, self.lon0), rq) if rq != Q_NONE else None
         dt = min(1.0, now - self.pos_time) if self.pos_time > 0.0 else 0.1
         was = self.pose.mode
-        ok = self.pose.update(f, r, max(self.speed_ms, self._v_at_pos), dt, min_q=self.run_min_q)
-        self.fix_ok = ok and self.pose.mode == MODE_DUAL
+        ok = self.pose.update(f, r, max(self.speed_ms, self._v_at_pos), dt,
+                              min_q=self.run_min_q, dual_min_q=self.dual_min_q)
+        both_fixed = fq >= Q_FIXED and rq >= Q_FIXED
+        self.fix_ok = ok and self.pose.mode == MODE_DUAL and both_fixed
         if self.pose.base_bad:
             self.throttle_event(
-                f"⚠️ 둘 다 Fixed 인데 안테나 간격이 {self.pose.base:.2f} m (설정 {self.ant_base:.2f} ± {self.base_tol:.2f}) — "
-                f"한쪽이 오고정일 수 있다. 예측 자리에 가까운 쪽만 쓴다", key='basebad')
+                f"⚠️ 안테나 간격이 {self.pose.base:.2f} m (설정 {self.ant_base:.2f} ± {self.base_tol:.2f}, {self.gps_text()}) — "
+                f"한쪽이 오고정 · 튐일 수 있다. 듀얼 헤딩을 쓰지 않고 믿을 만한 쪽만 쓴다", key='basebad')
         if self.pose.suspect:
             self.throttle_event(
                 f"⚠️ 간격은 맞는데({self.pose.base:.2f} m) 듀얼 해가 지금 자세에서 갑자기 벗어났다 — 한쪽이 튄 것으로 보고 "
@@ -497,7 +568,7 @@ class DrivingNode(Node):
         self._v_at_pos = self.speed_ms
         if self.pose.mode != was and was != MODE_NONE and self.state in DRIVE_STATES:
             self.event(f"🧭 자세 기준 {MODE_LABEL[was]} → {MODE_LABEL[self.pose.mode]} ({self.gps_text()})")
-        if self.state == S_DRIVE_HEADING and not self._head_locked and self.pose.mode == MODE_DUAL:
+        if self.state == S_DRIVE_HEADING and not self._head_locked and self.fix_ok:    # 첫 헤딩은 둘 다 Fixed 표본만
             self._head_samples.append(
                 (math.degrees(math.atan2(f[1] - r[1], f[0] - r[0])), self.pose.base))   # 평활 전 원값
         self._publish_ego()
@@ -541,8 +612,29 @@ class DrivingNode(Node):
         return self.speed_ms if now - self.gps_speed_t < 0.5 else 0.0
 
     # ══════════════════════════════════════════════════════════════════════════
-    #  명령 (prompt)
+    #  명령 (prompt) · 조이스틱 · E-STOP — white1 과 같다
     # ══════════════════════════════════════════════════════════════════════════
+    def cb_joy318(self, msg: Int32):
+        """조이스틱 SWA ON — 자율주행 중이면 멈추고 /cmd_vel 을 그친다(조이스틱이 차를 쥔다)."""
+        if int(msg.data) != 1:
+            return
+        self.joy_t = time.time()
+        if self.state in DRIVE_STATES:
+            self.enter(S_IDLE, "🎮 조이스틱 개입(SWA ON) — 자율주행 중지, /cmd_vel 발행을 그친다")
+
+    def cb_estop(self, msg: Int32):
+        on = int(msg.data) == 1
+        if on == self.estop:
+            return
+        self.estop = on
+        if on and self.state in (S_DRIVE_HEADING, S_DRIVE_RUN):
+            self.enter(S_DRIVE_DONE, "🛑 E-STOP — 자율주행 종료 (원격 E-STOP)")
+        else:
+            self.event("🛑 E-STOP 발동 — 출발을 막는다" if on else "✅ E-STOP 해제")
+
+    def joy_on(self, now):
+        return now - self.joy_t < JOY_ON_GAP_S
+
     def cb_drive_cmd(self, msg: String):
         cmd = str(msg.data).strip()
         if not cmd:
@@ -562,7 +654,7 @@ class DrivingNode(Node):
             if self.state != S_IDLE:
                 self.event(f"⚠️ 매핑 시작 실패 — 현재 상태 {self.state}(IDLE 에서만 가능)")
             else:
-                self.enter(S_MAP, "🗺️ 매핑 시작 — 손으로 몰 것")
+                self.enter(S_MAP, "🗺️ 매핑 시작 — 조이스틱(SWA ON)으로 몰 것. 전방 GPS 궤적만 적는다(white1 과 같은 양식)")
             return
         if up == 'MAP_STOP':
             if self.state == S_MAP:
@@ -588,6 +680,10 @@ class DrivingNode(Node):
             return f"현재 상태 {self.state} (IDLE 에서만 가능)"
         if not self.raw_wps:
             return "경로가 선택되지 않았다"
+        if self.estop:
+            return "E-STOP 이 걸려 있다 — 웹(domiman.duckdns.org/estop)이나 채팅방에서 GO 로 푼 뒤 출발"
+        if self.joy_on(now):
+            return "조이스틱 SWA 가 ON 이다 — 조이스틱이 차를 쥔다. SWA 를 눌러 OFF 로 한 뒤 출발"
         if now - self.fix_time > GPS_TIMEOUT_S:
             return "GPS 위치가 안 들어온다 (broon/gps 노드 dual:=true · 두 GPS 확인)"
         if self.f_q < Q_FIXED or self.r_q < Q_FIXED:
@@ -598,10 +694,15 @@ class DrivingNode(Node):
         return ""
 
     def select_route(self, name):
-        path = os.path.join(self.data_dir, name)
+        """name = 경로 폴더 안의 파일 이름, 또는 ★전체 경로★(prompt 의 GUI 가 다른 폴더 — 예: white1 지도 — 를 고른 때)."""
+        path = os.path.join(self.data_dir, os.path.expanduser(name))     # name 이 절대 경로면 그대로
         if not os.path.isfile(path):
             self.event(f"❌ 경로 파일 없음: {path}")
             return
+        folder = os.path.dirname(os.path.abspath(path))
+        name = os.path.basename(path)
+        if folder != os.path.abspath(self.data_dir):
+            self.event(f"📂 경로 폴더 밖의 파일 — {folder}")
         try:
             pts, loop, rev, zones = read_route_csv(path)
         except (OSError, UnicodeError, csv.Error, ValueError) as e:   # 어떤 이유든 경로를 못 읽은 것이다
@@ -622,6 +723,11 @@ class DrivingNode(Node):
         if len(clean) < need:
             self.event(f"❌ 웨이포인트가 부족하다({len(clean)}개): {name}")
             return
+        # ★경로 = 전방 안테나 궤적★ → 뒷차축 궤적 (white1 과 같은 견인 기하. 전방 안테나 → 뒷차축 = 간격 + 후방 오프셋)
+        la0, lo0 = clean[0]
+        ant = [latlon_to_xy(la, lo, la0, lo0) for la, lo in clean]
+        rear = antenna_path_to_rear(ant, self.ant_base + self.rear_off, loop)
+        clean = [xy_to_latlon(x, y, la0, lo0) for x, y in rear]
         self.route_name, self.raw_wps, self.route_loop = name, clean, loop
         steps = [math.hypot(*latlon_to_xy(b[0], b[1], a[0], a[1])) for a, b in zip(clean, clean[1:])]
         length = sum(steps)
@@ -792,7 +898,7 @@ class DrivingNode(Node):
             self.enter(S_IDLE, "🏁 정지 대기 시간 초과 — 메뉴로")
 
     # ══════════════════════════════════════════════════════════════════════════
-    #  헤딩 초기화 — 조향 0 으로 곧게 굴려 GPS 변위로 첫 헤딩을 잡는다 (gold)
+    #  헤딩 확정 — 선 채로 듀얼 헤딩(둘 다 Fixed) 표본을 평균한다 (white1 은 곧게 굴려 GPS 변위로)
     # ══════════════════════════════════════════════════════════════════════════
     def run_heading_init(self, now):
         """선 채로 듀얼 헤딩을 확정한다 — '둘 다 Fixed · 간격 정상' 표본 HEAD_AVG_N 개의 평균."""
@@ -1330,19 +1436,19 @@ class DrivingNode(Node):
     #  발행
     # ══════════════════════════════════════════════════════════════════════════
     def send(self, speed_ms, steer_deg, raw=False):
-        """black publish_cmd — δ_pub = (δ_ctrl − TRIM)/GAIN (좌우 게인 분리). raw 면 보정 없이 그대로.
-        ★속도는 km/h 로 내보낸다★ — broon/arduino 가 정수 km/h · 정수 도로 반올림해 보낸다."""
-        speed_ms = max(-self.max_speed, min(self.max_speed, float(speed_ms)))
+        """black publish_cmd — δ_pub = (δ_ctrl − 트림)/게인 (좌우 게인 분리). raw 면 보정 없이 그대로. ★white1 과 같다★
+        ★우노 규약으로 내보낸다★ — /cmd_vel = [펄스 0 ~ 92, 조향 −21 ~ 21 (− 좌 · + 우)] 정수.
+        안의 조향은 black 그대로 + 좌라 부호를 뒤집는다. 속도는 m/s × pulse_per_mps 를 반올림한다."""
+        speed_ms = max(0.0, min(self.max_speed, float(speed_ms)))      # 후진은 내지 않는다
         if raw:
             steer_out = float(steer_deg)
         else:
-            gain = STEER_PLANT_GAIN_R if steer_deg < 0.0 else STEER_PLANT_GAIN_L
-            steer_out = (float(steer_deg) - STEER_TRIM_DEG) / max(0.5, gain)
+            gain = self.steer_gain_r if steer_deg < 0.0 else self.steer_gain_l
+            steer_out = (float(steer_deg) - self.steer_trim) / gain
         steer_out = max(-STEER_MAX_DEG, min(STEER_MAX_DEG, steer_out))
-        msg = Twist()
-        msg.linear.x = speed_ms * 3.6
-        msg.angular.z = steer_out
-        self.pub_cmd.publish(msg)
+        pulse = max(0, min(self.cruise_pulse, int(round(speed_ms * self.ppm))))
+        steer = max(-STEER_MAX, min(STEER_MAX, -int(round(steer_out))))
+        self.pub_cmd.publish(Int32MultiArray(data=[pulse, steer]))
         self.last_published_speed = speed_ms
 
     def shutdown(self):

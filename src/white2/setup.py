@@ -22,7 +22,7 @@ setup(
     license='Proprietary',
     entry_points={
         'console_scripts': [
-            # GPS · 아두이노 노드는 broon 패키지에 있다 — one_launch.py 가 package='broon' 으로 띄운다
+            # GPS · 아두이노 노드는 broon 패키지에 있다 — one.launch.py 가 package='broon' 으로 띄운다
             'driving = white2.driving:main',
             'mapping = white2.mapping:main',
             'prompt  = white2.prompt:main',

@@ -1370,7 +1370,7 @@ class App:
             rtk += f" · {rate / 1000:.2f} KB/s"
         gga = s["gga"]
         if gga and gga["age"]:
-            rtk += f" · 보정 나이 {gga['age']} s"
+            rtk += f" · 보정 경과 시간 {gga['age']} s"
         if nt.enabled and nt.status in ("retry", "fatal") and nt.detail:
             rtk += f" · 원인: {nt.detail}"
         self.detail["RTK"].configure(text=rtk)

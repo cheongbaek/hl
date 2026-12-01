@@ -47,8 +47,10 @@ record.py ― 주행 기록 CSV [broon]  (2026-11-19 — white1/record.py 를 �
   ── drive 방식만 ──
   /joy318 (Int32) joy318 = 1 (조이스틱 SWA ON — 자율주행 정지 신호, one-shot)
   /control_state · /drive_state · /drive_cmd · /drive_event · /drive_status   driving 상태기계
-  /driving_debug  white1 driving 의 black 배열 27칸 (DRIVING_DEBUG_COLUMNS — 순서는 white1/driving.py 의 pub_debug 와 1:1)
+  /driving_debug  white1 · white2 driving 의 black 배열 27칸 (DRIVING_DEBUG_COLUMNS — 순서는 두 driving.py 의 pub_debug 와 1:1)
   /ego_state      ego_x_m · ego_y_m · ego_heading_deg · ego_speed_ms · ego_lat · ego_lon · ego_mode (뒷차축 자세)
+                  · ego_base_m (white2 만 — 두 안테나 간격 실측. ego_mode : white1 0 헤딩 전 · 1 전방 /
+                  white2 0 없음 · 1 전방만 · 2 후방만 · 3 듀얼)
   토픽을 늘리려면 표에 TopicSpec 한 줄을 더한다(열 이름은 파일 전체에서 유일해야 한다 — import 때 검사).
 """
 
@@ -169,7 +171,8 @@ DRIVING_DEBUG_COLUMNS: Tuple[str, ...] = (
     'd_term_lpf', 'loop_dt_s', 'dbg_reserved', 'near_peak_deg', 'approach_active',
     'speed_reason', 'far_peak_deg',
 )
-EGO_COLUMNS = ('ego_x_m', 'ego_y_m', 'ego_heading_deg', 'ego_speed_ms', 'ego_lat', 'ego_lon', 'ego_mode')
+# white2 는 8번째로 그 시각 두 안테나 간격 실측 [m](/gps_dual 짝 — 같은 측위 시각)을 낸다. white1 은 7칸이라 빈칸 (2026-11-30)
+EGO_COLUMNS = ('ego_x_m', 'ego_y_m', 'ego_heading_deg', 'ego_speed_ms', 'ego_lat', 'ego_lon', 'ego_mode', 'ego_base_m')
 
 BASE_TOPICS: Tuple[TopicSpec, ...] = (
     TopicSpec(CMD_TOPIC, Int32MultiArray, ('cmd_pulse', 'cmd_steer_deg'), _array(2)),

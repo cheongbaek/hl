@@ -26,9 +26,10 @@ driving 의 경로추종(black 제어)은 ★뒷차축★ 을 기준점으로 �
  DualPose — 전방 + 후방 안테나 (white2)
 ────────────────────────────────────────────────────────────────────────────────
   기준점 = 후방 안테나(뒷차축 위). 안테나 간격 B(base_m)는 실측해서 넣는다.
-  · 둘 다 RTK Fixed 이고 두 점 거리가 B ± tol : ★DUAL★ — 헤딩 = 후방 → 전방 방향, 위치 = 후방. 서 있어도 된다.
-    ★첫 헤딩은 이때만 잡는다★ (사용자 지정: Fixed 에서만 헤딩을 잡는다).
-  · 한쪽만 믿을 수 있을 때(한쪽이 Float · 두절, 또는 둘 다 Fixed 인데 간격이 안 맞는 오고정) :
+  · 둘 다 dual_min_q(기본 RTK Float) 이상이고 두 점 거리가 B ± tol : ★DUAL★ — 헤딩 = 후방 → 전방 방향, 위치 = 후방.
+    서 있어도 된다. (2026-11-30 사용자 지정 — Float 도 듀얼. 그 전에는 둘 다 Fixed 일 때만이었다 = dual_min_q 4)
+    ★첫 헤딩은 둘 다 Fixed 일 때만 잡는다★ (사용자 지정: Fixed 에서만 헤딩을 잡는다).
+  · 한쪽만 믿을 수 있을 때(한쪽이 dual_min_q 미만 · 두절, 또는 둘 다 측위했는데 간격이 안 맞는 오고정) :
       후방만 → ★REAR★  위치 = 후방, 헤딩 = 후방 안테나의 이동 방향으로 잇는다(CourseHeading).
       전방만 → ★FRONT★ 위 FrontTracker 로 후방 자리와 헤딩을 잇는다.
     믿는 쪽에서 헤딩 방향으로 B 만큼 떨어진 곳이 다른 안테나 자리다(other_antenna) — 사용자 표현 '1 m 보간'.
@@ -169,7 +170,7 @@ class DualPose:
         self.heading = None
         self.mode = MODE_NONE
         self.base = NAN              # 이번에 잰 두 안테나 거리
-        self.base_bad = False        # 둘 다 Fixed 인데 간격이 안 맞는다 (한쪽 오고정 의심)
+        self.base_bad = False        # 둘 다 듀얼 등급(dual_min_q 이상)인데 간격이 안 맞는다 (한쪽 오고정 의심)
         self.suspect = False         # 간격은 맞는데 듀얼 해가 지금 자세에서 갑자기 벗어났다
         self._suspect_n = 0
         self.front.reset()
@@ -184,15 +185,19 @@ class DualPose:
         h = math.radians(self.heading)
         return self.x + self.B * math.cos(h), self.y + self.B * math.sin(h)
 
-    def update(self, f, r, v_ms, dt_s, min_q=Q_FLOAT):
-        """f, r = (x, y, quality) 또는 None (그 시각에 측위 없음). 자세를 갱신했으면 True."""
+    def update(self, f, r, v_ms, dt_s, min_q=Q_FLOAT, dual_min_q=Q_FLOAT):
+        """f, r = (x, y, quality) 또는 None (그 시각에 측위 없음). 자세를 갱신했으면 True.
+        min_q 미만인 점은 버린다. 둘 다 dual_min_q 이상 · 간격 정상이면 DUAL(첫 헤딩만은 둘 다 Fixed)."""
         f = f if f is not None and f[2] >= min_q else None
         r = r if r is not None and r[2] >= min_q else None
         f_fix = f is not None and f[2] >= Q_FIXED
         r_fix = r is not None and r[2] >= Q_FIXED
         self.base = math.hypot(f[0] - r[0], f[1] - r[1]) if f is not None and r is not None else NAN
-        self.base_bad = f_fix and r_fix and abs(self.base - self.B) > self.tol
-        dual = f_fix and r_fix and not self.base_bad
+        dual_grade = f is not None and r is not None and f[2] >= dual_min_q and r[2] >= dual_min_q
+        self.base_bad = dual_grade and abs(self.base - self.B) > self.tol
+        dual = dual_grade and not self.base_bad
+        if dual and self.heading is None and not (f_fix and r_fix):
+            dual = False                     # 첫 헤딩은 둘 다 Fixed 일 때만
         self.suspect = False
         if dual and self.heading is not None and dt_s < 0.5:      # 오래 끊겼다 돌아온 첫 해는 그대로 받는다
             h = math.degrees(math.atan2(f[1] - r[1], f[0] - r[0]))

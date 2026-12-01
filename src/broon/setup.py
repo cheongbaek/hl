@@ -34,6 +34,8 @@ setup(
             # 원격 E-STOP — domichat 방 domi_fishing_broon 의 STOP · GO · STATUS → /estop (웹 domiman.duckdns.org/estop)
             'estop       = broon.estop:main',
             'record      = broon.record:main',
+            # 센서 상태 화면(HUD) — GPS RTK · 주행 · 조향 (구독만). white1 one.launch.py 가 띄운다
+            'hud         = broon.hud:main',
             # GPS 노드 — 배치 설정의 칩 ID 로 전방(· 후방) 수신기를 골라 연다. dual:=true 면 두 대
             'gps         = broon.gps:main',
             # 전방 · 후방 GPS 배치 설정 GUI (ROS 노드 아님)

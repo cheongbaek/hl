@@ -3,7 +3,7 @@
 """
 driving.py ― 1/5카 GPS 경로추종, ★단일 GPS(전방 안테나) · IMU 없음★ [white1]
 ════════════════════════════════════════════════════════════════════════════════
-    ros2 run white1 driving         (one_launch.py 가 띄운다)
+    ros2 run white1 driving         (one.launch.py 가 띄운다)
 
 hl_ws/src/white 의 driving.py(black_ws22 v6.7.3 제어 + gold white1 상태기계)를 바탕으로, 센서 쪽만 바꿨다.
 경로추종 제어(순수추종 + PID · 지연예측 · 곡률 선행감속 · 종점 접근 …)와 경로 CSV · 순환(return) 처리는
@@ -707,10 +707,15 @@ class DrivingNode(Node):
         return ""
 
     def select_route(self, name):
-        path = os.path.join(self.data_dir, name)
+        """name = 경로 폴더 안의 파일 이름, 또는 ★전체 경로★(prompt 의 GUI 가 다른 폴더를 고른 때 — 2026-11-30)."""
+        path = os.path.join(self.data_dir, os.path.expanduser(name))     # name 이 절대 경로면 그대로
         if not os.path.isfile(path):
             self.event(f"❌ 경로 파일 없음: {path}")
             return
+        folder = os.path.dirname(os.path.abspath(path))
+        name = os.path.basename(path)
+        if folder != os.path.abspath(self.data_dir):
+            self.event(f"📂 경로 폴더 밖의 파일 — {folder}")
         try:
             pts, loop, rev, zones = read_route_csv(path)
         except (OSError, UnicodeError, csv.Error, ValueError) as e:   # 어떤 이유든 경로를 못 읽은 것이다

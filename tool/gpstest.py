@@ -436,7 +436,7 @@ def status_line(elapsed, gga, pvt, hp, ntrip):
     q = gga["q"] if gga else 0
     s = f"[{elapsed:5.1f}s] {QUALITY.get(q, q):10s}"
     if gga:
-        s += f" 위성 {gga['sats']:2d}  HDOP {gga['hdop']:.2f}  보정나이 {gga['age'] or '-':>4}s"
+        s += f" 위성 {gga['sats']:2d}  HDOP {gga['hdop']:.2f}  보정 경과시간 {gga['age'] or '-':>4}s"
     if pvt:
         s += f"  carr={CARR.get(pvt['carr'])}"
     if hp:
@@ -543,7 +543,7 @@ def main():
     if rec_gga:
         print(f"위성/HDOP  : {min(g['sats'] for g in rec_gga)}~{max(g['sats'] for g in rec_gga)}개 / "
               f"{min(g['hdop'] for g in rec_gga):.2f}~{max(g['hdop'] for g in rec_gga):.2f}"
-              f"   보정나이 {rec_gga[-1]['age'] or '-'}s, 기준국 ID {rec_gga[-1]['sid'] or '-'}")
+              f"   보정 경과시간 {rec_gga[-1]['age'] or '-'}s, 기준국 ID {rec_gga[-1]['sid'] or '-'}")
     if rec_hp:
         print(f"수신기 추정: hAcc {min(h['hacc'] for h in rec_hp) * 100:.1f}~{max(h['hacc'] for h in rec_hp) * 100:.1f} cm, "
               f"vAcc {min(h['vacc'] for h in rec_hp) * 100:.1f}~{max(h['vacc'] for h in rec_hp) * 100:.1f} cm")
@@ -596,13 +596,13 @@ if __name__ == "__main__":
 #     아무것도 연결 안 된 UART1이 가장 느린 출구라 출력 버퍼가 가득 차서:
 #       · `$GNTXT,01,01,00,txbuf alloc` 경고가 1초에 1번 나온다.
 #       · GSV·GLL 문장과 UBX 조회 응답이 대부분 빠진다 (12초 동안 NAV-SAT 0/12, MON-COMMS 1/12, GLL 0개).
-#       · RTCM 보정을 띄엄띄엄 쓴다 — 보정나이 0~13.6초, 품질이 RTK Float와 SBAS 사이를 오간다.
+#       · RTCM 보정을 띄엄띄엄 쓴다 — 보정 경과시간 0~13.6초, 품질이 RTK Float와 SBAS 사이를 오간다.
 #         이 상태로는 180초 동안 Fix가 안 됐고, Float 결과도 나중 Fix 위치와 약 3.1m 어긋났다
 #         (수신기가 추정한 hAcc는 30cm였다 — Float의 hAcc는 믿을 수 없다).
 #   - UART1 속도만 115200으로 올려 봤지만 USB 출력이 초당 약 11.7KB(= 115200bps 한계)에서 막히고
 #     경고도 그대로였다. 가장 느린 포트가 전체 출력 속도를 붙잡는다.
 #   - UART1·I2C의 NMEA를 끄고 USB는 GGA·RMC만 남기자(10 Hz 유지):
-#     경고 0회, UBX 조회 응답 12/12, 보정나이 0.2~1.1초, Float 2.6초 · Fix 39.6초, hAcc 2~3cm.
+#     경고 0회, UBX 조회 응답 12/12, 보정 경과시간 0.2~1.1초, Float 2.6초 · Fix 39.6초, hAcc 2~3cm.
 #     RTCM 33,176바이트를 보내 수신기가 33,192바이트(UBX 조회 16바이트 포함)를 받고, RTCM3 277개 해석, 버린 바이트 0.
 #   - USB의 UBX 출력·RTCM3 입력과 10 Hz(CFG-RATE-MEAS=100ms)는 기본값과 같지만, 이 스크립트가 기대는
 #     값이라 같이 써 둔다. GSV(위성 목록)가 필요하면 NMEA_ID_GSV_USB만 1로 바꾸고 UART1·I2C는 계속 끈다.

@@ -3,11 +3,14 @@
 """
 prompt.py ― CLI 메인 화면 [black prompt.py + gold white1 prompt.py]
 ════════════════════════════════════════════════════════════════════════════════
-    ros2 run white1 prompt          (★별 터미널★ — one_launch.py 를 먼저 띄운다)
+    ros2 run white1 prompt          (★별 터미널★ — one.launch.py 를 먼저 띄운다)
 
   1) 매핑   — 조이스틱(SWA ON)으로 몰면 GPS 궤적이 0.25 m 마다 기록된다. Enter 를 누르면 끝내고
               ★일련번호를 묻는다★ — 그냥 Enter = map_<연도월일_시분초>.csv, 421 = map_421.csv (2026-11-19 사용자 지정).
-  2) 주행   — 경로 CSV 를 고르면 바로 출발한다: 조향 0 으로 곧게 굴러 헤딩을 잡은 뒤 경로추종.
+  2) 주행   — ★GUI 파일 선택 창★ 으로 경로 CSV 를 고른다(2026-11-30 사용자 지정). 처음 열리는 폴더 = 경로 폴더
+              (src/white1/gps_data), 다른 폴더(예: white2 의 지도)도 고를 수 있다 — 전체 경로를 driving 에 넘긴다.
+              화면(DISPLAY) · tkinter 가 없으면 예전처럼 경로 폴더의 번호 목록에서 고른다. 창에서 취소하면 메뉴로.
+              고르면 바로 출발한다: 조향 0 으로 곧게 굴러 헤딩을 잡은 뒤 경로추종.
               Enter = 정지. 도착 · 경로이탈 · 정지 뒤 바퀴가 서면 메뉴로 돌아온다.
               ★출발은 RTK Fixed 이고 조이스틱 SWA 가 OFF 일 때만 된다★ — 아니면 거절되고 그 이유가 나온다.
               주행 중 조이스틱 SWA 를 ON 으로 바꾸면 자율주행이 멈추고 조이스틱이 차를 쥔다.
@@ -15,9 +18,10 @@ prompt.py ― CLI 메인 화면 [black prompt.py + gold white1 prompt.py]
   3) 경로 목록 — 매핑 CSV 양식(lat,lon,…)만 쓸 수 있다. 옛 양식 파일은 '옛 양식' 으로 표시된다.
   4) 종료
 
-시작은 이 화면이 /drive_cmd 로 보내는 명령뿐이다(MAP_START · MAP_STOP · 경로 이름 + DRIVE_START · STOP).
-출발 가능 여부(GPS · IMU · 아두이노)는 driving 이 판정하고, 거절하면 그 이유가 이 화면에 나온다.
+시작은 이 화면이 /drive_cmd 로 보내는 명령뿐이다(MAP_START · MAP_STOP · 경로 CSV 전체 경로 + DRIVE_START · STOP).
+출발 가능 여부(GPS · 조이스틱 · E-STOP)는 driving 이 판정하고, 거절하면 그 이유가 이 화면에 나온다.
 경로 폴더는 driving 이 /route_dir 로 알려 준 곳을 쓴다(못 받으면 paths.py 기본값).
+※ white2/prompt.py 와 같은 틀이다 — 한쪽을 고치면 다른 쪽도 본다.
 """
 
 import csv
@@ -42,6 +46,36 @@ BANNER = "═" * 72
 START_WAIT_S = 3.0        # DRIVE_START · MAP_START 를 보낸 뒤 상태가 바뀌길 기다리는 시간
 STOP_WAIT_S = 12.0        # STOP 뒤 IDLE 로 돌아오길 기다리는 상한
 STATUS_EVERY_S = 2.0      # 주행 중 상태 줄 출력 주기
+
+
+def route_info(path):
+    """경로 CSV 한 줄 요약. 매핑 CSV 양식이 아니면(옛 양식) ValueError."""
+    pts, loop, _, _ = read_route_csv(path)
+    return f"{len(pts)}점" + (", 🔁 순환" if loop else "")
+
+
+def pick_route_gui(initial_dir):
+    """파일 선택 창(tkinter) → 고른 CSV 의 전체 경로. 취소면 ''. 화면 · tkinter 가 없으면 None (번호 목록으로)."""
+    if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
+        return None
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+    except Exception:      # noqa: BLE001 — tkinter 가 없거나 화면을 못 열었다
+        return None
+    try:
+        root.withdraw()
+        try:
+            root.attributes('-topmost', True)       # 터미널 뒤에 숨지 않게
+        except tk.TclError:
+            pass
+        start = initial_dir if os.path.isdir(initial_dir) else os.path.expanduser('~')
+        path = filedialog.askopenfilename(parent=root, title="주행할 경로 CSV", initialdir=start,
+                                          filetypes=[("경로 CSV", "*.csv *.CSV"), ("모든 파일", "*")])
+    finally:
+        root.destroy()
+    return path if isinstance(path, str) else ''
 
 
 class PromptNode(Node):
@@ -172,8 +206,7 @@ class Screen:
         print(f"\n   📂 {d}")
         for i, f in enumerate(files, 1):
             try:
-                pts, loop, _, _ = read_route_csv(os.path.join(d, f))
-                info = f"{len(pts)}점" + (", 🔁 순환" if loop else "")
+                info = route_info(os.path.join(d, f))
             except ValueError:
                 info = "옛 양식 — 못 씀"
             except (OSError, UnicodeError, csv.Error):
@@ -230,34 +263,56 @@ class Screen:
                 return
 
     # ── 2) 주행 ──────────────────────────────────────────────────────────────
-    def run_drive(self):
+    def pick_from_list(self):
+        """화면이 없을 때 — 경로 폴더의 번호 목록에서 고른다. → 전체 경로, 취소면 ''."""
         files = self.list_routes()
         if not files:
-            return
+            return ''
         ans = self.ask("\n   주행할 번호 (Enter = 취소): ")
         if not ans:
-            return
+            return ''
         try:
             idx = int(ans) - 1
         except ValueError:
             print("   ⚠️ 숫자를 입력하세요")
-            return
+            return ''
         if not 0 <= idx < len(files):
             print("   ⚠️ 잘못된 번호")
-            return
+            return ''
+        return os.path.join(self.data_dir(), files[idx])
+
+    def run_drive(self):
         st, _ = self.node.get_state()
         if st not in ('IDLE', '?'):
             print(f"   ⚠️ driving 이 {st} 상태다 — IDLE 이 되면 다시")
             return
+        print(f"   📂 파일 선택 창을 연다 — 처음 폴더 {self.data_dir()}")
+        path = pick_route_gui(self.data_dir())
+        if path is None:
+            print("   (화면 · tkinter 가 없어 창을 못 연다 — 번호 목록으로 고른다)")
+            path = self.pick_from_list()
+        if not path:
+            print("   ↩︎ 취소")
+            return
+        name = os.path.basename(path)
+        try:
+            info = route_info(path)
+        except ValueError:
+            print(f"   ⚠️ {name} — 매핑 CSV 양식(lat,lon,…)이 아니다(옛 양식?). 주행할 수 없다")
+            return
+        except (OSError, UnicodeError, csv.Error) as e:
+            print(f"   ⚠️ {name} — 읽기 실패: {e}")
+            return
+        print(f"   📁 {path}  ({info})")
         self.node.drain_events()
-        self.node.send(files[idx])
+        self.node.send(path)              # ★전체 경로★ — driving 은 폴더 밖 파일도 받는다
         time.sleep(0.2)
         self.node.send('DRIVE_START')
         if not self.wait_state(lambda s: s.startswith('DRIVE'), START_WAIT_S):
             self.print_events()
             print("   ⚠️ 주행이 시작되지 않았다 — 위 이유 확인")
             return
-        print(f"   🚀 자율주행 [{files[idx]}]  — [Enter] 정지")
+        print(f"   🚀 자율주행 [{name}]  — [Enter] 정지")
         stopping = False
         last_status = 0.0
         while True:

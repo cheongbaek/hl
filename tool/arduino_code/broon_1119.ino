@@ -1,7 +1,8 @@
 // =====================================================================================
 // broon_1119.ino ― 전방 · 후방 구동 + 조향 동시 제어 (Arduino UNO R4 Minima)
 // =====================================================================================
-// 2026-11-19. dualtest_1118.ino 를 바탕으로 ① 후방 구동 모터 드라이버(PWM 9 · DIR 7)를 더하고 ② 명령 시한을 넣었다.
+// 2026-11-19. dualtest_1118.ino 를 바탕으로 ① 후방 구동 모터 드라이버를 더하고 ② 명령 시한을 넣었다.
+// ★핀을 다시 배치했다(사용자, 2026-11-30 주석 반영)★ — 전방 DIR 6 → 4 · 후방 PWM 9 → 6 · 조향 PWM 10 → 9. 아래 '핀' 절이 지금 배치다.
 // dualtest_1118 의 '구동 모터' 가 전방 구동 모터다. 후방 구동 모터에는 전방 PID 출력을 같은 방향 · 같은 PWM 으로 그대로 낸다
 //   (후방에는 엔코더가 없다 — 속도는 전방 엔코더로만 잡는다).
 // 그 밖의 계측 · PID · 방향 규칙 · 게인 · 입출력 형식은 dualtest_1118 그대로다 — 자세한 설명은 그 스케치와 두 시험 스케치 머리말을 본다.
@@ -56,12 +57,14 @@
 //   |오차| ≤ 데드밴드 0.3° 면 PWM 0 (I 는 그대로). 조건부 적분(|I| ≤ 상한), D 는 측정값 미분. 끝 보호 없음.
 //   ★우 끝 ADC 52 는 레거시 값(실측 아님)★ — 실측하면 steer_test · dualtest 와 함께 고친다.
 //
-// ── 핀 (UNO R4 Minima) — 서로 겹치지 않는다 ──────────────────────────────────────────
-//   전방 구동 : 모터 드라이버 PWM 5 · DIR 6, 엔코더 A 2 · B 3 (외부 인터럽트).   ← dualtest_1118 의 구동과 같다
-//   후방 구동 : 모터 드라이버 PWM 9 · DIR 7 (엔코더 없음).
-//   조향     : 모터 드라이버(Cytron MD20A) PWM 10 · DIR 8, 가변저항 A0.         ← dualtest_1118 과 같다
-//   PWM 5 (P102) · 9 (P303) · 10 (P112) 은 서로 다른 타이머 채널(GPT2 · GPT7 · GPT3)이라 analogWrite 가 서로 건드리지 않는다.
-//   DIR 6 (P106) · 7 (P107) 은 GPT0 핀이지만 디지털 출력으로만 쓴다.
+// ── 핀 (UNO R4 Minima) — 서로 겹치지 않는다 (2026-11-30 사용자 배치) ─────────────────────────
+//   전방 구동 : 모터 드라이버 PWM 5 · DIR 4, 엔코더 A 2 · B 3 (외부 인터럽트).   ← dualtest_1118 은 DIR 6 이었다
+//   후방 구동 : 모터 드라이버 PWM 6 · DIR 7 (엔코더 없음).
+//   조향     : 모터 드라이버(Cytron MD20A) PWM 9 · DIR 8, 가변저항 A0.          ← dualtest_1118 은 PWM 10 이었다
+//   PWM 5 (P102 · GPT2B) · 6 (P106 · GPT0B) · 9 (P303 · GPT7B) 은 서로 다른 GPT 타이머라 analogWrite 가 서로 건드리지 않는다.
+//   DIR 4 (P103 · GPT2A) · 7 (P107 · GPT0A) · 8 (P304 · GPT7A) 은 각각 짝 PWM 과 같은 타이머의 다른 채널 핀이지만
+//   digitalWrite 로만 쓴다 — 코어의 analogWrite(PwmOut::begin)는 자기 핀 하나만 GPT 기능으로 바꾸므로 DIR 핀은 GPIO 그대로다.
+//   (대응은 renesas_uno 1.6.0 의 variants/MINIMA variant.cpp · pinmux.inc, cores/arduino/pwm.cpp 에서 확인 — 실차 확인은 아직)
 
 #include <math.h>
 #include <stdlib.h>
@@ -72,12 +75,12 @@ const unsigned long CMD_TIMEOUT_MS = 2000;   // 올바른 줄이 이만큼(ms) �
 
 // ===================== 핀 =====================
 const uint8_t PIN_FRONT_PWM = 5;    // 전방 구동 모터 드라이버 PWM
-const uint8_t PIN_FRONT_DIR = 6;    // 전방 구동 모터 드라이버 DIR (+ LOW · − HIGH)
-const uint8_t PIN_REAR_PWM  = 9;    // 후방 구동 모터 드라이버 PWM (전방과 같은 값)
+const uint8_t PIN_FRONT_DIR = 4;    // 전방 구동 모터 드라이버 DIR (+ LOW · − HIGH)
+const uint8_t PIN_REAR_PWM  = 6;    // 후방 구동 모터 드라이버 PWM (전방과 같은 값)
 const uint8_t PIN_REAR_DIR  = 7;    // 후방 구동 모터 드라이버 DIR (전방과 같은 수준)
 const uint8_t PIN_ENC_A     = 2;    // 전방 엔코더 A 상
 const uint8_t PIN_ENC_B     = 3;    // 전방 엔코더 B 상
-const uint8_t PIN_STEER_PWM = 10;   // 조향 모터 드라이버(Cytron MD20A) PWM
+const uint8_t PIN_STEER_PWM = 9;   // 조향 모터 드라이버(Cytron MD20A) PWM
 const uint8_t PIN_STEER_DIR = 8;    // 조향 모터 드라이버(Cytron MD20A) DIR
 const uint8_t PIN_STEER_POT = A0;   // 조향 가변저항
 

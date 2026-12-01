@@ -774,7 +774,7 @@ class GpsPanel:
             text=(f"{pvt['lat']:.8f}, {pvt['lon']:.8f} · 해발 {pvt['hmsl']:.2f} m · 속도 {pvt['speed']:.2f} m/s"
                   if pvt and pvt["ok"] else "-"))
         gga = s["gga"]
-        age = f"보정 나이 {gga['age']} s" if gga and gga["age"] else "보정 나이 -"
+        age = f"보정 경과 시간 {gga['age']} s" if gga and gga["age"] else "보정 경과 시간 -"
         q = {0: "측위 없음", 1: "단독", 2: "DGNSS", 4: "RTK Fixed", 5: "RTK Float"}.get(gga["q"], str(gga["q"])) \
             if gga else "-"
         self.rows["보정"].configure(text=f"GGA 품질 {q} · {age}")

@@ -24,7 +24,12 @@
 - 루트의 `white/`(레거시)는 사용자 지시(2026-11-11)로 **그대로 둔다** — 고치거나 지우지 않는다(A1).
 - `src/white1/white1/pose.py` 와 `src/white2/white2/pose.py` 는 **같은 파일**이다. 한쪽을 고치면 다른 쪽에 복사한다.
 - **아두이노 스케치는 ino 파일만 쓴다 — 에이전트가 보드에 올리지 않는다**(2026-11-12 사용자 지시). 사용자가 VS Code 에서 관리하고
-  Arduino IDE 에 복사 · 붙여넣기 해서 올린다 → 'ino 이름 = 폴더 이름' 규칙은 신경 쓰지 않는다. 이 노트북에는 R4 보드 코어가 없어 컴파일도 못 한다.
+  Arduino IDE 에 복사 · 붙여넣기 해서 올린다 → 'ino 이름 = 폴더 이름' 규칙은 신경 쓰지 않는다.
+  (R4 코어는 `~/.arduino15/packages/arduino/hardware/renesas_uno/1.6.0` 에 있다 — 핀 · 타이머 대응은 그 `variants/MINIMA` 에서 본다. `arduino-cli` 는 PATH 에 없다.)
+- ★**에이전트가 ROS2 를 띄워 시험할 때는 반드시 Wi-Fi(핫스팟) 끈 모드로**★ (2026-11-30 사용자 지시) — `one.launch.py use_hotspot:=false`
+  (축약어 `w1_off` · `w2_off`), `broon.launch.py use_hotspot:=false`, joy 를 따로 띄우면 `-p hotspot:=false`.
+  핫스팟이 켜지면 이 PC 의 Wi-Fi 접속이 끊겨 ★인터넷 · 원격 세션이 끊길 위험★이 있다(A3 '휴대폰 무선 조종'). 기본값이 true 라 인자를 빼먹으면 켜진다.
+  (ROS 실행 시험은 원래 사용자가 한다 — 2026-11-23. 에이전트가 띄울 일이 생기면 이 규칙을 지킨다.)
 
 ## A1. 저장소 구조
 
@@ -34,13 +39,14 @@ hl_ws/                         ROS 2 워크스페이스 겸 리포 루트
 ├── src/                       ROS 2 패키지 (colcon 이 빌드하는 것은 여기뿐)
 │   ├── broon/                 ★하드웨어★ — 차를 움직이는 것은 broon 만으로 된다 (2026-11-19 개편, 사용자 지정)
 │   │                            arduino(판별 · 구동 우노 브리지) · joy(조이스틱 → /cmd_vel + 화면) · record(기록 CSV) ·
-│   │                            estop(원격 E-STOP — domichat) · gps · gps_setting · check · kill,
+│   │                            estop(원격 E-STOP — domichat) · gps · gps_setting · check · kill · hud(센서 상태 창 — white1 · white2 런치가 띄운다),
 │   │                            launch/broon.launch.py(= joy · arduino · record · estop), ros2bag/(기록)
 │   ├── white/                 단일 GPS(뒷차축 위) + IMU + 아두이노 Mega(문자열 규약)          [2026-11-09]
 │   ├── white1/                ★자율주행 알고리즘★ — 단일 GPS(전방 안테나), IMU 없음, 하드웨어는 broon [2026-11-11, 11-19 개편]
 │   │                            driving · mapping · prompt · pose · paths, launch/one.launch.py
-│   └── white2/                듀얼 GPS(전방 + 후방 안테나), IMU 없음 [2026-11-11] ★11-19 broon 개편 전 구조 그대로 — /cmd_vel_raw(km/h)
-│                                라 지금 broon/arduino 로는 차가 안 움직인다. 나중에 다시 만든다(사용자 지정 2026-11-19)★
+│   └── white2/                ★자율주행 알고리즘★ — 듀얼 GPS(전방 + 후방 안테나), IMU 없음, 하드웨어는 broon
+│                                [2026-11-11, ★11-30 broon 규약으로 다시 만듦 — white1 과 비교 시험★] 헤딩 · 위치만 white1 과 다르다.
+│                                driving · mapping · prompt · pose · paths, launch/one.launch.py (record.py 는 옛 판 — 런치가 안 띄운다)
 ├── tool/                      ROS 가 아닌 도구 · 시험 기록 (2026-11-11 루트에서 옮겼다)
 │   ├── gps_mapper.py          단일 GPS 매핑 · 고정점 검증 기록 GUI (Windows · Ubuntu)
 │   ├── gps_mapper_dual.py     GPS 2대 동시 기록 — ★옛 CSV 양식 그대로★ (gps_mapper.py 와 같은 폴더에 둬야 돈다)
@@ -73,10 +79,13 @@ hl_ws/                         ROS 2 워크스페이스 겸 리포 루트
 │   │                                                           입력 "목표펄스 목표조향각"(둘 다 정수만 — 소수점이 든 줄은 통째로 버린다, 예 35 -20, |펄스| ≤ 92 · 각 ±21 로 자른다, s = 둘 다 정지),
 │   │                                                           출력 "목표펄스 목표조향각 실제펄스 실제조향각" 뿐. 실차에서 방향 · 부호 정상(11-18 사용자).
 │   │                                                           주행에 pulse_test 의 하강 제한 1000 PWM/s 를 고정값(`DRV_DN_RATE`)으로 넣었다 — 목표 펄스 0 은 그대로 서고 s 는 바로
-│   │                            broon_1119.ino               : 전방 · 후방 구동 + 조향 (2026-11-19) — dualtest_1118 에 후방 구동 드라이버(PWM 9 · DIR 7)를 더했다.
+│   │                            broon_1119.ino               : 전방 · 후방 구동 + 조향 (2026-11-19) — dualtest_1118 에 후방 구동 드라이버를 더했다.
+│   │                                                           ★핀 (2026-11-30 사용자 배치) : 전방 PWM 5 · DIR 4, 후방 PWM 6 · DIR 7, 조향 PWM 9 · DIR 8, 엔코더 2 · 3, 가변저항 A0★
+│   │                                                           (dualtest 는 전방 DIR 6 · 조향 PWM 10 이었다). PWM 5 · 6 · 9 = GPT2 · GPT0 · GPT7 로 서로 다른 타이머,
+│   │                                                           DIR 4 · 7 · 8 은 짝 PWM 과 같은 타이머의 다른 채널 핀이지만 GPIO 로만 쓴다(analogWrite 는 자기 핀만 바꾼다 — 머리말).
 │   │                                                           후방은 엔코더 없이 전방 PID 출력과 같은 DIR 수준 · 같은 PWM. 입출력 형식은 dualtest 그대로(joy.py 그대로 쓴다).
 │   │                                                           명령 시한 `CMD_TIMEOUT_MS`(기본 2000) : 올바른 줄이 그동안 없으면 구동 둘을 바로 PWM 0(하강 제한 없이), 조향은 마지막 목표각 유지.
-│   │                                                           버린 줄은 시한을 늘리지 않고, 다음 올바른 줄이 오면 다시 달린다
+│   │                                                           버린 줄은 시한을 늘리지 않고, 다음 올바른 줄이 오면 다시 달린다.
 │   │                            pulsetest_quad_1118.ino      : A · B 위상차 계측 (2026-11-18) — 핀 · PWM 입력은 pulsetest_interrupt 와 같다.
 │   │                                                           RISING 인터럽트 + micros, A 상승마다 "(B↑ − 앞 A↑) / A 주기 × 360" 을 곧바로 한 줄(−179.9 ~ 180.0, 부호 = 방향).
 │   │                                                           카운터 클릭 x4 가 되는지 보려고 만들었다 — LS7366R 은 90° 가 '이상값', 조건은 에지 간격 t4 > t3 (5 V 26 ns)
@@ -92,8 +101,8 @@ hl_ws/                         ROS 2 워크스페이스 겸 리포 루트
   (`git sparse-checkout list` → `/*`, `!/white/`). 워크스페이스 안에 같은 이름의 패키지가 둘이면 colcon 이
   "Duplicate package names" 로 멈추기 때문이다. 다른 곳에 새로 clone 하면 `white/` 가 풀리므로 같은 설정을 하거나
   `white/COLCON_IGNORE` 없이 빌드하지 말 것.
-- 경로 CSV 는 패키지마다 `src/<패키지>/gps_data`. 주행 기록은 white1 부터 ★`src/broon/ros2bag`★ 한 곳(broon/record — 수동 `rec_*` ·
-  자율 `route_*`). white · white2 는 아직 각자 `src/<패키지>/ros2bag`.
+- 경로 CSV 는 패키지마다 `src/<패키지>/gps_data`. 주행 기록은 white1 · white2 모두 ★`src/broon/ros2bag`★ 한 곳(broon/record — 수동 `rec_*` ·
+  자율 `route_*`, white2 는 2026-11-30 부터). white 는 아직 `src/white/ros2bag`.
 
 ## A2. 패키지 · 실행
 
@@ -101,7 +110,7 @@ hl_ws/                         ROS 2 워크스페이스 겸 리포 루트
 |---|---|---|---|
 | `white` | GPS 1대(뒷차축 위) + IMU(iAHRS) | 직진 초기화 → 자이로 적분 + GPS 로 보정 | Mega, 문자열 `C,틱,조향` 115200 bps, 바퀴 속도 수신 |
 | `white1` | GPS 1대(★전방★ — 뒷차축에서 `antenna_base_m` 앞) | 직진 초기화 → 전방 안테나 궤적으로 뒷차축 · 헤딩 추적 | `broon/arduino` — `/cmd_vel` [펄스, 조향] 정수 |
-| `white2` | GPS 2대(전방 + ★후방 = 뒷차축 위★) | 후방 → 전방 방향. 서서 확정. 한쪽이 Float 면 Fixed 쪽 기준 | ★옛 `/cmd_vel_raw` km/h — 지금 broon 과 안 맞는다★ |
+| `white2` | GPS 2대(전방 + ★후방 = 뒷차축 위★) | 매 측위 후방 → 전방 방향(둘 다 Float 이상 · 간격 정상). 서서 확정(둘 다 Fixed). 아니면 믿을 쪽 하나로 | `broon/arduino` — `/cmd_vel` [펄스, 조향] 정수 (2026-11-30 부터) |
 | `broon` | 하드웨어 노드 · 도구 (arduino · joy · record · gps · gps_setting · check · kill) | — | — |
 
 ```bash
@@ -111,33 +120,62 @@ ros2 launch broon broon.launch.py       # 손으로 몰기 + 수동 기록 (joy 
 ros2 run broon record                   # 수동 기록만 — 아무 키 · Ctrl+C 로 저장하고 끝 (rec_<연도월일>_<시분초>.csv)
 ros2 run broon kill [--dry-run]         # 남은 ROS2 를 한 번에 정리 (gold nxde kill 과 같은 기능)
 ros2 run broon estop                    # 원격 E-STOP 만 (두 런치가 함께 띄운다 — use_estop:=false 로 끈다). 웹 domiman.duckdns.org/estop
-ros2 launch white1 one.launch.py        # 자율주행 (gps · arduino · joy · driving · mapping · record) — 별 터미널에서 ros2 run white1 prompt
-ros2 launch white2 one_launch.py        # ★옛 구조 — 지금 broon 과 안 맞는다(위 표)★
+ros2 launch white1 one.launch.py        # 자율주행 (gps · arduino · joy · hud · driving · mapping · record · estop) — 별 터미널에서 ros2 run white1 prompt (축약어 w1p)
+                                        #   use_hotspot:=false 휴대폰 무선 조종(핫스팟) 없이 · use_hud:=false HUD 창 없이
+ros2 run broon hud                      # HUD 만 — GPS RTK 상태 · 주행 · 조향(명령 굵게 · 우노 실측 얇게) · 토픽 값 (구독만)
+ros2 launch white2 one.launch.py        # 듀얼 GPS 자율주행 — white1 과 같은 구성(gps dual · arduino · joy · hud 듀얼 판 · driving · mapping ·
+                                        #   record · estop), 같은 인자 + dual_min_quality · base_tol_m · rear_antenna_offset_m. 별 터미널에서 ros2 run white2 prompt (축약어 w2p)
 ros2 launch white  one_launch.py        #                      ros2 run white  prompt   (IMU · Mega 구성. 점검은 ros2 run white check)
 ```
 
-- 노드 구성 : `gps` · `arduino` · `driving` · `mapping` · `record` + 별 터미널의 `prompt` (white1 은 여기에 `broon/joy`).
-  white1 은 gps · arduino · joy · record 를 `package='broon'` 으로 띄운다(gold 리포의 white1 이 nxde 의 arduino 를 띄우는 것과 같은 구조).
-  white 는 자기 gps · arduino · record, white2 는 broon 의 gps · arduino + 자기 record(옛 구조).
+- **bashrc 축약어** (2026-11-26 사용자 지정 — `~/.bashrc` 끝 'hl_ws 축약어' 묶음). 새 터미널에서는 `hlsb` 를 먼저 한다.
+  `sb` = ★지금 폴더의★ `source install/setup.bash`(워크스페이스로 옮긴 뒤 쓴다 — gold_ws 에서도 같게) ·
+  `hlsb` = cd ~/hl_ws 뒤 `source install/setup.bash` (2026-11-30 — 옛 `sbhl` 은 없앴다) · `hl` = cd ~/hl_ws · `w1` / `w1_off` = white1 one.launch.py `use_hotspot:=true` / `false` ·
+  `w2` / `w2_off` = white2 one.launch.py 같은 인자(2026-11-30 부터 white2 도 joy 를 띄워 효과가 있다) ·
+  `w1p` / `w2p` = 별 터미널의 `ros2 run white1 prompt` / `ros2 run white2 prompt` ·
+  `gps` = ros2 run broon gps_setting · `fuck` = ros2 run broon kill (남은 ROS2 정리, 2026-11-30) · `ccw1` · `ccw2` · `ccbr` = cd ~/hl_ws 뒤 `colcon build --packages-select` white1 · white2 · broon ·
+  `ccb` = cd ~/hl_ws 뒤 전체 `colcon build` · ★`ehdna`(한글 자판 '도움') = 이 축약어 목록을 보여 준다★(2026-11-30 — bashrc 묶음의 alias 줄을
+  그대로 읽어 보이므로 축약어를 더해도 따로 고칠 것이 없다. ★bash 내장 기능만★(read · [[ =~ ]] · printf) — ROS · 외부 명령을 쓰지 않는다).
+  이름을 바꾸거나 더하면 여기와 bashrc 를 같이 고친다.
+  ★축약어는 bashrc 와 이 문서에만 둔다★(2026-11-30 사용자 지시) — ROS 코드(런치 · 노드의 출력 문구 · 머리말)에 축약어 이름을 넣지 않는다.
+  축약어를 바꿀 때마다 ROS 파일을 고치고 다시 빌드하게 되기 때문이다. 축약어 안내가 필요하면 bashrc 안에서(echo · ehdna) 한다.
+- **HUD** (`broon/hud`, 2026-11-26 — 정본은 `hud.py` 머리말) : 창 `[GPS] (주행) (조향)` + 아래 토픽 값(작은 글씨). ★white1 용 단일 GPS 판★ —
+  GPS 칸은 전방 한 대의 RTK 상태(Fixed 초록 · Float 노랑 · 그 밑 빨강 · 수신기 · 노드 없음 회색) · hAcc · 위성 · 보정 경과 시간 · NTRIP.
+  주행(−92 ~ 92 세로 막대) · 조향(−21 ~ 21° 반원 계기) = ★명령(/cmd_vel)은 굵은 파랑, 우노 실측(/enc_pot 뒤 둘)은 얇은 주황★.
+  E-STOP 이면 명령을 0 · 0 으로(arduino 가 막고 '0 0' 을 보낸다), /cmd_vel 이 2 s 넘게 없으면 주행 막대를 흐리게(우노 시한 정지).
+  구독만 하고 아무것도 내지 않는다.
+  ★듀얼 판★(`-p dual:=true` — white2 런치, 2026-11-30 사용자 지정 'GPS 칸 안에 전방 · 후방') : GPS 칸을 전방 · 후방 두 띠 +
+  hAcc · 위성(전방 / 후방) · 보정 경과 시간 · 간격(/gps_dual — antenna_base_m ± base_tol_m 안이면 초록, 밖이면 빨강) ·
+  자세(/ego_state — 듀얼 초록 · 전방만 · 후방만 노랑) · NTRIP 으로. 창 크기는 같고 아래 토픽 줄만 두 줄 늘었다.
+- 노드 구성 : `gps` · `arduino` · `driving` · `mapping` · `record` + 별 터미널의 `prompt` (white1 · white2 는 여기에 `broon/joy` · `broon/hud`).
+  white1 · white2 는 gps · arduino · joy · hud · record · estop 을 `package='broon'` 으로 띄운다(gold 리포의 white1 이 nxde 의 arduino 를
+  띄우는 것과 같은 구조). white2 는 gps 를 `dual:=true` 로. white 는 자기 gps · arduino · record.
 - 경로추종 제어는 셋 다 **black_ws22 `driving.py` v6.7.3** (순수추종 + PID, 휠베이스 0.73 m, 기준점 = 뒷차축) 그대로다. 상태기계는 gold white1.
-- `prompt` 메뉴 : 1) 매핑 2) 주행 3) 경로 목록. white1 의 주행 기록은 `broon/record`(mode:=drive)가 자율주행 구간마다
-  `src/broon/ros2bag/route_<매핑>_<연도월일>_<시분초>.csv` 로 남긴다(white · white2 는 옛 `<경로>-<시각>.csv`).
-- **경로 CSV 의 뜻이 패키지마다 다르다** — white : 뒷차축 위 안테나 = 뒷차축. white2 : 후방 GPS 원값 = 뒷차축.
-  ★white1 (2026-11-19 부터) : 전방 안테나가 지나간 GPS 궤적 그대로★ — driving 이 경로를 고를 때 뒷차축 궤적으로 바꾼다
-  (`driving.antenna_path_to_rear`, 견인 기하). 11-11 판 white1 mapping 이 만든 파일(뒷차축으로 환산해 적은 것)은 지금 driving 으로 달리면
-  안테나 거리만큼 한 번 더 옮겨진다 — 그런 파일은 없었다(gps_data 비어 있었음).
+- `prompt` 메뉴 : 1) 매핑 2) 주행 3) 경로 목록. ★2) 주행은 GUI 파일 선택 창(tkinter)으로 CSV 를 고른다★ (white1 · white2, 2026-11-30
+  사용자 지정) — 처음 열리는 폴더 = 자기 경로 폴더(`src/white1/gps_data` · `src/white2/gps_data`), 다른 폴더(서로의 지도)도 고를 수 있고
+  ★전체 경로★ 를 /drive_cmd 로 driving 에 넘긴다(driving 은 폴더 밖 파일이면 알린다). 화면 · tkinter 가 없으면 예전 번호 목록.
+  주행 기록은 `broon/record`(mode:=drive)가 자율주행 구간마다 `src/broon/ros2bag/route_<매핑>_<연도월일>_<시분초>.csv` 로 남긴다
+  (white 는 옛 `<경로>-<시각>.csv`).
+- **경로 CSV 의 뜻이 패키지마다 다르다** — white : 뒷차축 위 안테나 = 뒷차축.
+  ★white1 (2026-11-19 부터) · white2 (2026-11-30 부터) : 전방 안테나가 지나간 GPS 궤적 그대로★ — driving 이 경로를 고를 때 뒷차축 궤적으로
+  바꾼다(`driving.antenna_path_to_rear`, 견인 기하 — 두 패키지에 같은 함수. white2 는 거리 = antenna_base_m + rear_antenna_offset_m).
+  그래서 ★white1 · white2 지도를 서로 바꿔 달릴 수 있다★(비교 시험 — 폴더는 각자, 사용자 지정). 11-11 판 white1 mapping · 11-30 전 white2 mapping
+  (뒷차축 · 후방 안테나를 적은 것)이 만든 파일은 지금 driving 으로 달리면 안테나 거리만큼 한 번 더 옮겨진다 — 그런 파일은 없었다(두 gps_data 비어 있었음).
 
 ### white1 · white2 가 white 와 다른 점 (사용자 지정 2026-11-11)
 
 - **IMU · 바퀴 속도를 쓰지 않는다.** 헤딩은 GPS 만으로(`pose.py`), 속도는 GPS 지면속도로 본다.
 - **출발은 RTK Fixed 에서만**(white2 는 둘 다 Fixed + 안테나 간격 정상). 아니면 출발을 거절한다.
   **주행 중에는 Float 여도 계속 간다.** Float 미만(단독 · DGNSS) · 두절이면 서서 기다렸다 그 자리에서 재개한다.
-- white2 : 한쪽이 Float · 두절 · 오고정(둘 다 Fixed 인데 간격이 틀림)이면 **믿을 수 있는 쪽 하나로** 간다 —
-  그쪽에서 헤딩 방향으로 안테나 간격만큼 떨어진 곳이 다른 안테나 자리다(사용자 표현 "1 m 보간").
-- ★white1 (2026-11-19 부터)★ 명령은 우노 규약 그대로 **펄스 · 도 정수** — `/cmd_vel`(Int32MultiArray) = [펄스 0 ~ 92, 조향 −21 ~ 21 (− 좌 · + 우)].
-  안의 계산은 black 그대로 m/s · 도(+ 좌)이고 `send()` 에서 바꾼다. 펄스 = m/s × `pulse_per_mps`(★추정 45, 미검증★).
-  속도 인자 `cruise_pulse` 75 · `min_pulse` 50 · `heading_pulse` 50 (옛 6 · 4 · 4 km/h). 조향 보정은 중립(트림 0 · 게인 1.0 · 상한 21°).
-  white2 는 옛 그대로 km/h · 도(`/cmd_vel_raw`).
+- white2 : ★헤딩 = 같은 측위 시각의 후방 → 전방 방향(매 측위)★ — 둘 다 `dual_min_quality`(기본 Float, 2026-11-30 사용자 지정 — 그 전엔 Fixed)
+  이상이고 간격이 `antenna_base_m ± base_tol_m` 일 때. 첫 헤딩(출발)은 둘 다 Fixed 에서만. 한쪽이 Float 미만 · 두절 · 오고정(간격이 틀림)이면
+  **믿을 수 있는 쪽 하나로** 간다 — 그쪽에서 헤딩 방향으로 안테나 간격만큼 떨어진 곳이 다른 안테나 자리다(사용자 표현 "1 m 보간").
+- ★white1 (2026-11-19 부터) · white2 (2026-11-30 부터)★ 명령은 우노 규약 그대로 **펄스 · 도 정수** — `/cmd_vel`(Int32MultiArray) =
+  [펄스 0 ~ 92, 조향 −21 ~ 21 (− 좌 · + 우)]. 안의 계산은 black 그대로 m/s · 도(+ 좌)이고 `send()` 에서 바꾼다.
+  펄스 = m/s × `pulse_per_mps`(45 — ★11-26 기록 실측은 ≈ 36.5★, A5. 비교 시험이 끝날 때까지 둘 다 45, 사용자 결정 2026-11-30).
+  속도 인자 `cruise_pulse` 75 · `min_pulse` 50 · `heading_pulse` 50 (white1 만 — 옛 6 · 4 · 4 km/h). 조향 보정은 중립(트림 0 · 게인 1.0 · 상한 21°).
+  ★white2 의 경로추종 제어 · 튜닝값 · 조향 보정 · 조이스틱 개입 · E-STOP 은 white1 과 값까지 같다★(비교 시험 — 다른 것은 위치 · 헤딩 · 출발 방식뿐.
+  white2 는 선 채로 헤딩을 잡고 0 에서 램프로 출발, white1 은 50 펄스로 곧게 굴러가며 잡는다).
 - ★조이스틱(white1)★ — SWA ON 이면 broon/joy 가 `/cmd_vel` 을 내고 `/joy318`(Int32 1)을 0.1 s 마다 낸다. SWA OFF 면 스틱을 무시한다.
   driving 은 `/joy318` 을 들으면 자율주행을 멈추고 `/cmd_vel` 을 그친다 → IDLE. ON 인 동안은 출발을 거절한다.
   → 자율주행은 SWA OFF 에서만 돌고, 조이스틱이 자율을 멈추는 때는 ON 으로 바꾸는 순간뿐이다(사용자 지정 2026-11-19).
@@ -148,14 +186,14 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
 |---|---|
 | 차량 | 헤네스 브룬 T870 (B부 4절). 휠베이스 **0.73 m**(레거시 코드 값 — 제어가 이 값을 쓴다) |
 | GPS | u-blox ZED-F9P × 2 + NGII VRS NTRIP(접속 정보 `tool/info.md`). USB 로는 둘이 똑같아 **칩 고유 ID 로만** 가른다 |
-| GPS 배치 | **1번 `54401a3a98` = 전방, 2번 `55408a3e9f` = 후방** — `src/broon/config/gps_setting.json` (`ros2 run broon gps_setting` 으로 바꾼다) |
+| GPS 배치 | ★**2026-11-30 부터 2번 `55408a3e9f` = 전방, 1번 `54401a3a98` = 후방**★ (사용자가 의도해 바꿨다 — 그 전 11-11 ~ 은 1번 = 전방) — `src/broon/config/gps_setting.json` 이 정본 (`ros2 run broon gps_setting` 으로 바꾼다). ⚠️ `broon/gpsdev.py` 의 `DEFAULT_SETTING`(설정 파일이 없을 때만 쓴다)은 아직 옛 배치(1번 = 전방)다 |
 | 안테나 자리 | white : 뒷차축 위 / white1 : 전방(뒷차축 앞 `antenna_base_m`) / white2 : 전방 + 후방(뒷차축 위), 간격 `antenna_base_m` |
 | 안테나 간격 | **1.0 m** (사용자 지정 2026-11-11). ⚠️ 휠베이스 0.73 m 와 다르다 — 안테나가 정확히 두 차축 위라면 같아야 한다. **실측 필요**(A5) |
 | IMU | iAHRS (CP210x) — `white` 만 쓴다 |
 | 아두이노 (새) | 구동 **UNO R4 Minima** = `tool/arduino_code/broon_1119.ino`(전방 · 후방 구동 + 조향), 조이스틱 **Nano(FTDI)** = `tool/joy_nano.ino` 또는 **Mega 2560** = `tool/joy_nolcd.ino` (LCD 판 `tool/joy.ino` 는 broon 과 안 맞는다 — 2026-11-19 LCD 제거). 규약 아래 절 |
 | 아두이노 (지금 차) | Mega 2560, **115200 bps 로 도는 v6 계열 스케치**(2026-11-09 포트를 직접 들어 확인. 원본 소스는 어디에도 없다). `~/Arduino/arduino_backup`(Vr.1, 57600)이 아니다 |
 | 조향 가변저항 | Mega **A15**. Vr.1 코드값(`legacy_white.ino`) : `analogRead − 512` 를 **−460 ~ 423** 으로 자른다 = ADC **52 ~ 935** (5 V 기준 0.25 ~ 4.57 V) ↔ **−19° ~ +19°** 직선. 0° 는 ADC 493.5 (512 가 아니다), 1° ≈ 23 카운트. 한계에 닿으면 조향 모터를 양방향 다 끈다. ★코드값일 뿐 실측 아니다★ (2026-11-12 확인) |
-| 조향 (새 R4) | 모터 드라이버 **Cytron MD20A, PWM 10 · DIR 8** (레거시 Mega 와 다른 모델). MD20A 는 DIR Low → MA 출력 High(데이터시트 표 3), 이 차는 MA 버튼 = 우 · MB = 좌 → **DIR LOW = 우**. PWM Low = 브레이크. 가변저항 **A0** : **좌 끝 ADC 954 (실측 2026-11-16)** · 우 끝 ADC 52 (Vr.1 값, 미실측) → **값이 클수록 좌** (레거시 코드는 52 쪽을 LEFT 로 불렀다 — 이름이 반대). 이를 **−21° ~ +21° (− 좌 · + 우)** 로 잇는다 — 실제 바퀴 각은 나중에 실측해 고친다 (사용자 지정 2026-11-16, `steer_test_1116.ino`). 기구 끝에서는 모터가 헛돌 뿐이라 **소프트웨어 끝 보호는 넣지 않는다** (사용자 지시). 조향 PID 실차 시험(2026-11-16) : 넘침 없음(감쇠 충분), 움직이기 시작하는 PWM ≈ 10(가운데) ~ 25(±18°), Kp 8 · Ki 10 은 I 가 다음 동작으로 넘어가 복귀가 느림 → 기본값 Kp 12 · Ki 20 · Kd 0 (모형 시뮬레이션 제안, 실차 확인 전) |
+| 조향 (새 R4) | 모터 드라이버 **Cytron MD20A, PWM 10 · DIR 8** (steer_test_1116 · dualtest_1118 — ★broon_1119 는 2026-11-30 부터 PWM 9 · DIR 8★) (레거시 Mega 와 다른 모델). MD20A 는 DIR Low → MA 출력 High(데이터시트 표 3), 이 차는 MA 버튼 = 우 · MB = 좌 → **DIR LOW = 우**. PWM Low = 브레이크. 가변저항 **A0** : **좌 끝 ADC 954 (실측 2026-11-16)** · 우 끝 ADC 52 (Vr.1 값, 미실측) → **값이 클수록 좌** (레거시 코드는 52 쪽을 LEFT 로 불렀다 — 이름이 반대). 이를 **−21° ~ +21° (− 좌 · + 우)** 로 잇는다 — 실제 바퀴 각은 나중에 실측해 고친다 (사용자 지정 2026-11-16, `steer_test_1116.ino`). 기구 끝에서는 모터가 헛돌 뿐이라 **소프트웨어 끝 보호는 넣지 않는다** (사용자 지시). 조향 PID 실차 시험(2026-11-16) : 넘침 없음(감쇠 충분), 움직이기 시작하는 PWM ≈ 10(가운데) ~ 25(±18°), Kp 8 · Ki 10 은 I 가 다음 동작으로 넘어가 복귀가 느림 → 기본값 Kp 12 · Ki 20 · Kd 0 (모형 시뮬레이션 제안, 실차 확인 전) |
 | 제어 PC | MSI Katana 노트북, Ubuntu 22.04, ROS 2 Humble |
 
 ### 아두이노 규약 (2026-11-19 — 정본은 `src/broon/broon/boards.py` 머리말)
@@ -193,8 +231,8 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
   ★우선순위 실물 조이스틱 > 휴대폰★(실물 줄이 1 s 안에 오면 휴대폰 버림), 휴대폰 ON = SWA ON(`/joy318`), 넘어오면 OFF 를 한 번 받아야 ON(ARM).
   joy 창 : 휴대폰이 조종하는 동안 휴대폰이 보낸 값을 패드에 보라색으로 그린다(L 세로 = 펄스, R 가로 = 조향). 창 크기는 처음 배치로 고정하고
   정보는 짧은 줄로 나눴다(/cmd_vel · /joy318 · /enc_pot · 핫스팟 · 휴대폰 · 상태) — 글자 길이로 창이 움직이지 않게 (2026-11-23 사용자 지적).
-  끄기 `use_hotspot:=false`(broon.launch) · `-p hotspot:=false`. ⚠️ white1 `one.launch.py` 의 joy 는 이 인자를 넘기지 않아 기본(true) —
-  white1 을 띄워도 핫스팟이 생기고 Wi-Fi 접속이 끊긴다(broon 패키지만 고친다는 결정이라 white1 은 그대로 뒀다).
+  끄기 `use_hotspot:=false`(broon.launch · white1 one.launch — white1 은 2026-11-26 부터 넘긴다, 축약어 `w1_off`) · `-p hotspot:=false`.
+  white1 기본도 true — `w1` · 그냥 띄우면 핫스팟이 생기고 Wi-Fi 접속이 끊긴다.
 
 ### 원격 E-STOP (2026-11-19 — 정본은 `src/broon/broon/estop.py` 머리말)
 
@@ -219,6 +257,8 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
   broon/record (2026-11-19) : `vehicle`=broon 열로 사이트가 hl 차량 상수(축거 0.73 · 조향 ±21 · 펄스 그대로)를 고른다.
   명령 `cmd_pulse` · `cmd_steer_deg`(PC) / 우노가 받은 `ref_pulse` · `ref_steer_deg` / 실측 `meas_pulse` · `steer_measured_deg`.
   후방 GPS(듀얼일 때) `fix_lat2` · `fix_lon2` · `gps_quality2` · `gps_sigma_m2` … → 사이트 왼쪽 '듀얼 GPS 궤적 비교' 단추(기본 전방만).
+  `ego_mode` (white1 0 헤딩 전 · 1 전방 / white2 0 없음 · 1 전방만 · 2 후방만 · 3 듀얼) · `ego_base_m`(2026-11-30 — white2 만, 같은 측위 시각
+  두 안테나 간격 실측. white1 은 빈칸). 듀얼 헤딩 실력은 직선 구간의 `ego_heading_deg` 와 `gps_course_deg`(진행방위)를 견주어 본다.
 - 궤적 사이트 : `https://domiman.duckdns.org/gps/` (`#csvgz=` 링크를 받는다). 옛 `cheongbaek.github.io/find_wc` 는 내려갔다.
 - `driving` 은 `mod` 의 `return`(순환 주행)만 구현했다. 구역 단어는 알리기만 하고 동작은 없다. 후진(`dir` 1)은 지원하지 않는다(알리고 전진으로 따른다).
 
@@ -248,16 +288,38 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
       앱을 끄면 0.3 s 안에 서는지 · joy 를 끝내면(Ctrl-C · launch 종료) 핫스팟이 내려가고 Wi-Fi 가 다시 붙는지 · 우노를 붙여 실제로 움직이는지 ·
       joy 창의 휴대폰 값 표시 · 고정 크기(같은 날 고침, 아직 안 봄). 대회장에서 PC 인터넷 · 원격 E-STOP 을 무엇으로 받는지 정할 것
       (핫스팟이 무선칩을 쓰므로 USB 테더링 · LTE · 유선). 이 PC 에서 agent 는 ROS 실행 시험을 하지 않는다(사용자 지정).
-- [ ] `pulse_per_mps`(1 m/s = 45 펄스) 는 추정 — 곧게 달린 기록의 `gps_kmh` 와 `meas_pulse` 로 맞춘다. 조향 트림 · 게인(지금 중립)도 실차로.
+- [ ] **HUD(`broon/hud`, 2026-11-26)** : 문법 검사 · 빌드 · ROS 없이 가짜 값으로 창 모양(Fixed 주행 · 수신기 찾는 중 + E-STOP · Float + 시한 정지)만 봤다.
+      실제 gps · arduino · 우노와 함께 띄워 본 적이 없다 — 값이 제때 바뀌는지, joy 창과 겹쳐 뜨는 자리, white1 `use_hotspot:=false` 로 핫스팟이 안 생기는지.
+- [ ] `pulse_per_mps`(1 m/s = 45 펄스) 는 추정 — ★2026-11-30 white1 자율주행 기록 13개(11-26, route_*) 분석 : 1 m/s ≈ 36.5 펄스★
+      (RTK Fixed · 실측 펄스가 0.5 s 동안 ±4 안 · |조향| < 3° 표본 1006개, 원점 통과 맞춤 0.0985 km/h/펄스 ≈ ★1 펄스 0.1 km/h · 10 펄스 1 km/h★,
+      직선 맞춤 km/h = 0.103·펄스 − 0.28, 55 ~ 79 펄스 구간마다 0.097 ~ 0.100, 주행별 중앙값 35.1 ~ 37.9). 50 · 75 · 92 펄스 ≈ 4.9 · 7.4 · 9.1 km/h.
+      45 라서 driving 의 m/s 계산보다 실제가 ~20 % 빠르다(목표 평균 1.29 · GPS 평균 1.55 m/s) — m/s 로 정한 상한(곡선 · 이탈 회복 · 종점 접근)이
+      그만큼 빠르게 나가고, white1 은 헤딩 → 추종 넘어갈 때 램프 시작값(GPS 1.37 m/s × 45 = 62 펄스)이 직진 50 펄스보다 커서 매번 +12 ~ +20 펄스 계단이 생긴다.
+      ★white1 · white2 비교 시험이 끝날 때까지 둘 다 45 그대로, 그 뒤 함께 고친다(사용자 결정 2026-11-30)★.
+      조향 트림 · 게인(지금 중립) : 같은 기록에서 직선 구간 CTE I항 평균 0.00° · CTE 평균 −0.01 m — 트림이 필요하다는 근거는 없다(표본 320개뿐).
 - [ ] 조향 눈금 : 가변저항 ±21° 가 실제 바퀴각인지 (driving 의 순수추종은 이 값을 바퀴각으로 본다).
 - [ ] 조이스틱 개입 : SWA ON 순간 "0 0" 마무리와 driving 의 마지막 명령이 겹칠 때 차가 곧 서는지(가상에서는 경합 0개).
-- [ ] white2 를 새 broon 규약(/cmd_vel 펄스 · /joy318 · broon/record)으로 다시 만든다 — 사용자가 '나중에' 로 미뤘다.
+- [ ] **white2 11-30 판(broon 규약으로 다시 만듦)** : 문법 검사(pyflakes) · 빌드 · 런치 해석, 그리고 ROS 를 띄우지 않은 순수 계산만 했다 —
+      경로 변환이 white1 과 같은지(ssss.csv 277점 일치), DualPose 규칙(첫 헤딩은 둘 다 Fixed, 이후 Float 도 듀얼, 간격 1.35 → 한쪽, dual_min_quality 4 = 옛 동작),
+      rclpy Node 를 흉내 낸 가상 차량 폐루프(ssss.csv, 실제 환산 36.5 · 잡음 1.2 cm) : 늘 Fixed → 경로 거리 평균 0.15 m · 최대 0.37 m, 헤딩 오차 평균 1.3° ·
+      최대 6.4°, 도착 → IDLE / 전방 Float 2 s 는 듀얼 그대로 · 후방 0.5 m 오고정 1 s 는 '전방만' 으로 넘어갔다 복귀 / 경로 선택(이름 · 전체 경로 · 폴더 밖).
+      ★실제 GPS 두 대 · 우노 · 조이스틱 · 실차로는 아직★ — 선 채로 1 초 헤딩 확정, 0 에서 램프 출발(저속 몇 펄스는 우노가 못 움직인다 — 11-26 기록 4 ~ 6 펄스),
+      HUD 듀얼 판 값, 기록의 fix_lat2 · ego_base_m.
 - [ ] 원격 E-STOP(2026-11-19) : 가짜 domichat 서버로 방 만들기 · STOP/GO/STATUS · 되먹임 없음 · 재접속 뒤 상태 알림 · 우노 's' + '0 0' ·
       /cmd_vel 막기 · driving 종료 · 기록 열을 확인했다. ★실서버 + 웹 /estop 연동도 통과(15:04, 차 구동 없이 estop 노드만)★ — 지문 일치 →
       방 생성(방장 broon_hl_ws) → 웹 GO 39 ms · STOP 74 ms · GO 51 ms(누름 → 차의 답 → 화면), 다른 브라우저 누름도 반영, 끄면 곧바로
       '실행되지 않았습니다'. ★아두이노 · 실차와 함께는 아직★. 차의 인터넷(LTE 등)이 끊기면 원격 정지가 안 된다.
 - [ ] white1 : 전방 안테나 추적(견인 기하)의 실제 헤딩 정확도, 매핑을 전진으로만 해야 하는 제약.
-- [ ] white2 : 듀얼 헤딩 잡음, 한쪽 Float · 오고정에서의 실제 거동, `base_tol_m`(0.2).
+      ★2026-11-30 발견 — `pose.FrontTracker.feed` 의 ② 가운데 점 보정은 아무 일도 안 한다★(R1 이 지난 R → F 직선 위라 가운데 점도 같은 직선 —
+      방향이 ① 과 같다). 머리말의 '남는 지연 1° 안쪽' 도 틀렸다 : 정상 선회에서 헤딩이 덜 돈 쪽으로 늦다 — 시뮬레이션(휠베이스 0.73 · d 1.0 · 잡음 없음)
+      1.37 m/s 에서 조향 8 · 14 · 20° → 0.8 · 1.5 · 2.1°(뒷차축 3.7 cm), 2.5 m/s · 지도 변환(0.25 m 간격)은 20° 에서 3.9°(6.8 cm).
+      고칠 방법 : 한 걸음의 현 방향 = (옛 헤딩 + 새 헤딩)/2 로 |F − R| = d 를 3번 되풀이해 푼다 → 20° 에서 0.19°(0.3 cm).
+      white1 주행 헤딩 · white2 '전방만' · 두 패키지 경로 변환(`antenna_path_to_rear`)이 함께 바뀐다(white1 · white2 pose.py 는 같은 사본).
+      ★비교 시험이 끝난 뒤 고친다(사용자 결정 2026-11-30)★. 덧붙여 서 있는 동안 추정 뒷차축이 아주 조금씩 떠돈다(흰 잡음 1.5 cm 시뮬레이션 :
+      10 · 100 · 600 s 에 옆 2 · 6 · 28 mm = 헤딩 0.1 · 0.35 · 1.6°, 중앙값) — 머리말의 '쌓이지 않는다' 도 함께 고친다. 다시 달리면 d 마다 1/e 로 준다.
+- [ ] white2 : 듀얼 헤딩 잡음, 한쪽 Float · 오고정에서의 실제 거동, `base_tol_m`(0.2) — ★Float 도 듀얼로 쓰니(11-30) Float 때 간격 · 헤딩이 실제로 어떤지★.
+      두 안테나가 차체 중심선 위에 있는지(옆으로 비켜 있으면 듀얼 헤딩에 고정 오차 — 직선에서 ego_heading_deg 와 gps_course_deg 를 견준다).
+      참고 : 11-26 white1 기록에서 전방 1 대의 Float 는 주행 중 2.8 %(Float 때도 hAcc 1.5 ~ 2.4 cm).
 - [ ] Float 로 계속 달릴 때의 실제 오차(시험에서는 0.6~2.7 m 였다 — B부 5.4절).
 - [ ] white : 실차 주행(순환 포함), 엔코더 300틱/회전, `tool/arduino_code.ino` 는 컴파일만 했다.
 - [ ] `tool/arduino_code/` 의 시험 스케치(`pulsetest_*_1112` · `analog_input` · `master_test_input`) : 컴파일 · 업로드 전부 안 했다. 카운터 클릭 EN 핀 · 3.3/5 V 점퍼, 핀 번호(모터 2 · 3 · CS · EN 은 임의 자리표시),
@@ -269,6 +331,9 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
       dualtest 에는 명령 시한이 없다 — joy.py 가 죽으면 우노는 마지막 명령대로 계속 간다 (broon_1119 는 2 초 시한이 있다).
 - [ ] `tool/arduino_code/broon_1119.ino` (2026-11-19) : 컴파일 + PC 모의(전방 · 후방 PWM · DIR 늘 같음, 시한 2.000 s 에 곧바로 0, 조향 유지, 버린 줄 · 's')만 했다.
       후방 모터가 실제로 전방과 같은 쪽으로 도는지(아니면 후방 모터 선을 바꾼다), 시한 정지(PWM 0 = 제동)의 실차 충격.
+      ★2026-11-30 white1 자율주행 기록 13개(11-26)로 본 주행 PI(Kp 3 · Ki 30)★ : 명령 ↔ 실측 펄스 평균 오차 +0.1 ~ +0.2, 흔들림 표준편차 2 ~ 3.5 펄스,
+      지연 100 ~ 150 ms(그중 ~50 ms 는 100 ms 측정창), +15 ~ 20 펄스 계단에서 ~10 % 넘침 · 0.8 s 안에 자리, 종점 ~10 → 0 펄스 0.1 ~ 0.3 s.
+      → ★더 튜닝할 필요는 보이지 않는다★(넘침이 거슬리면 Ki 를 조금 낮춘다). 조향 PI 도 명령 ↔ 실측 평균 ±0.1°, 표준편차 0.7 ~ 1.5°.
 - [ ] 조향 가변저항 상 · 하한(A3 의 −460 ~ 423 = ADC 52 ~ 935)이 지금 차에서 맞는지 — Vr.1 코드값이다. 끝까지 꺾어 ADC 를 실측한다.
       2026-11-16 : 좌 끝 = ADC **954** 실측(큰 값 쪽이 좌). **우 끝은 아직** — 재면 `steer_test_1116.ino` 의 `POT_RIGHT_ADC` 를 고친다.
 - [ ] `ros2 run broon gps_setting` 을 실제 수신기 두 대로(칩 ID 읽기 · 끌어다 놓기).
@@ -304,6 +369,21 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
   앱(v1.3, Wi-Fi 단추 → SSID 를 찾아 붙기)은 xeon 세션 담당.
 - 2026-11-23 (같은 날 실기 뒤 바꿈) : ★핫스팟은 joy 가 켜질 때 만들고 끝날 때 내린다(조이스틱 5 s 조건 폐기), true/false 인자 · 기본 true★.
   Wi-Fi 접속과 동시가 안 되면 핫스팟 동안 Wi-Fi 접속을 끊는다(인터넷은 테더링) — 실기에서 동시가 안 돼 그렇게 했다.
+- 2026-11-26 : **bashrc 축약어** sbhl · hl · hl1 · hl1_off · hl2 · hl2_off · gps · ccw1 · ccw2 · ccbr · ccb (A2 — 처음 cchl1 · cchl2 라 했다가 ccw1 · ccw2 로 정정).
+  white2 런치 이름을 `one.launch.py` 로(white1 과 같게). **HUD** 는 white1 one.launch.py 가 띄운다 — white1 은 단일 GPS 라 GPS 칸 하나,
+  듀얼 판은 white2 를 다시 만들 때. 주행 · 조향은 명령을 굵게, 실측을 다른 색으로 얇게, 아래에 ROS 토픽 값을 작게.
+- 2026-11-30 : **white2 를 broon 규약으로 다시 만든다 — white1 과 비교 시험.** 경로추종 튜닝값은 white1 과 최대한 같게, 헤딩만
+  '이전 점 ↔ 지금 점'(white1)이 아니라 ★실시간 두 GPS 의 자리★ 로(첫 헤딩 · 이후 모두).
+  경로 CSV = white1 과 같은 뜻(전방 안테나 궤적) · 양식, ★폴더는 각자★. ★white1 · white2 prompt 모두 주행 때 GUI 로 CSV 를 고르고,
+  처음 폴더는 자기 gps_data★. 듀얼 헤딩은 ★Float 도★(둘 다 Float 이상 · 간격 정상 — 첫 헤딩만 둘 다 Fixed).
+  `pulse_per_mps` 는 ★둘 다 45 그대로★(기록 실측 ≈ 36.5 — 비교가 끝난 뒤 함께 고친다). HUD 듀얼 판은 ★GPS 칸 안에 전방 · 후방★.
+- 2026-11-30 : GPS 배치를 바꾼 것(전방 = 2번 `55408a3e9f` · 후방 = 1번 `54401a3a98`)은 ★의도한 것★. broon_1119 핀 바꾼 것(전방 DIR 4 · 후방 PWM 6 ·
+  조향 PWM 9)도 맞다 → 주석을 그에 맞춘다(사용자 지시로 tool/ 의 ino 주석을 고쳤다). ★에이전트의 ROS2 시험은 반드시 Wi-Fi(핫스팟) 끈 모드★(A0).
+  bashrc 축약어 `ehdna` — 축약어 목록을 보여 준다. `sbhl` 은 없애고 ★`sb`★ = 지금 폴더의 `source install/setup.bash`(워크스페이스로 옮긴 뒤 실행) ·
+  ★`hlsb`★ = ~/hl_ws 로 옮긴 뒤 `source install/setup.bash`. 런치 축약어 `hl1` · `hl1_off` · `hl2` · `hl2_off` →
+  ★`w1` · `w1_off` · `w2` · `w2_off`★ (옛 이름은 없앴다 — 아래 11-26 기록의 이름은 그때 것).
+  메뉴 축약어 ★`w1p` · `w2p`★ = `ros2 run white1 prompt` · `ros2 run white2 prompt`(별 터미널).
+  정리 축약어 ★`fuck`★ = `ros2 run broon kill`.
 
 ## A7. 관련 저장소 · 세션
 

@@ -3,7 +3,8 @@
 """
 one.launch.py ― white1 통합 런치 (단일 GPS · 전방 안테나 — GPS · 아두이노 · 조이스틱 · 매핑 · 주행 · 주행 기록)
 ════════════════════════════════════════════════════════════════════════════════
-    ros2 launch white1 one.launch.py
+    ros2 launch white1 one.launch.py                         (휴대폰 무선 조종 켬 — 기본)
+    ros2 launch white1 one.launch.py use_hotspot:=false      (핫스팟 · 휴대폰 조종 없이, Wi-Fi 접속 유지)
     ros2 run white1 prompt               ← ★별 터미널★ 에서 (메뉴는 표준입력이 필요하다)
     ros2 run broon check                 ← 띄우기 전에 장치 연결 점검 (전방 GPS · 구동 아두이노 · 조이스틱)
     ros2 run broon gps_setting           ← 전방 · 후방에 어느 GPS(칩 ID)를 달았는지 설정 (GUI)
@@ -14,6 +15,9 @@ one.launch.py ― white1 통합 런치 (단일 GPS · 전방 안테나 — GPS �
     broon/gps       전방 GPS(배치 설정의 칩 ID) + NTRIP RTK 보정 → /gps_pvt · /fix          (dual:=false)
     broon/arduino   아두이노 판별("J," = 조이스틱, 나머지 = 구동) · /cmd_vel → 구동 우노 · 우노 출력 → /enc_pot
     broon/joy       조이스틱 → /cmd_vel (SWA ON 일 때만) · /joy318 + 화면 (use_joy_gui:=false 면 창 없이)
+                    use_hotspot(기본 true) = joy 가 켜질 때 Wi-Fi 핫스팟을 만들고 끝날 때 내린다 → 휴대폰 broon 앱 무선 조종.
+                    ★켜진 동안 이 PC 의 Wi-Fi 접속이 끊긴다★ (broon/wireless.py 머리말). false 면 핫스팟 · 휴대폰 조종 없음
+    broon/hud       센서 상태 화면 — GPS RTK 상태 · 주행 · 조향(명령 굵게 · 우노 실측 얇게) · 토픽 값 (use_hud:=false 로 끈다)
     white1/driving  상태기계 + GPS 만으로 헤딩 + 경로추종 (black v6.7.3 제어) → /cmd_vel [펄스, 조향]
     white1/mapping  전방 GPS 궤적 → map_<번호>.csv
     broon/record    ★자율주행 기록★(mode:=drive) — 자율주행 구간마다 route_<매핑>_<연도월일>_<시분초>.csv
@@ -59,6 +63,9 @@ ARGS = [
     ('drive_port', '', str, '구동 우노 포트. 비우면 판별 ("J," 를 보내지 않는 아두이노)'),
     ('joy_port', '', str, '조이스틱 메가 포트. 비우면 판별 ("J," 를 보내는 아두이노)'),
     ('use_joy_gui', 'true', bool, '조이스틱 화면'),
+    ('use_hotspot', 'true', bool, '휴대폰 무선 조종 — joy 가 켜질 때 핫스팟을 만들고 끝날 때 내린다 '
+                                  '(켜진 동안 이 PC 의 Wi-Fi 접속은 끊긴다 · 처음 한 번 setup_hotspot.sh)'),
+    ('use_hud', 'true', bool, 'HUD 창 — GPS RTK 상태 · 주행 · 조향 (broon/hud)'),
     ('use_record', 'true', bool, '자율주행 기록(route_*.csv). 자율주행 구간에서만 파일이 생긴다'),
     ('record_dir', '', str, '주행 기록 폴더. 비우면 <ws>/src/broon/ros2bag'),
     ('use_estop', 'true', bool, '원격 E-STOP (domichat · 인터넷 필요)'),
@@ -76,10 +83,15 @@ def generate_launch_description():
                parameters=[{'dual': False, 'ntrip': p('ntrip')}])
     arduino = Node(package=HW_PKG, executable='arduino', name='arduino', output='screen', additional_env=NODE_ENV,
                    parameters=[{'drive_port': p('drive_port'), 'joy_port': p('joy_port')}])
+    joy_params = [{'hotspot': p('use_hotspot')}]
     joy_gui = Node(package=HW_PKG, executable='joy', name='joy', output='screen', additional_env=NODE_ENV,
-                   condition=IfCondition(LaunchConfiguration('use_joy_gui')))
+                   parameters=joy_params, condition=IfCondition(LaunchConfiguration('use_joy_gui')))
     joy_nogui = Node(package=HW_PKG, executable='joy', name='joy', output='screen', additional_env=NODE_ENV,
-                     arguments=['--nogui'], condition=UnlessCondition(LaunchConfiguration('use_joy_gui')))
+                     arguments=['--nogui'], parameters=joy_params,
+                     condition=UnlessCondition(LaunchConfiguration('use_joy_gui')))
+    # 구독만 하는 창이라 제어에 끼어들지 않는다
+    hud = Node(package=HW_PKG, executable='hud', name='hud', output='screen', additional_env=NODE_ENV,
+               condition=IfCondition(LaunchConfiguration('use_hud')))
     driving = Node(
         package=PKG, executable='driving', name='driving_node', output='screen', additional_env=NODE_ENV,
         parameters=[{n: p(n) for n in ('data_dir', 'cruise_pulse', 'min_pulse', 'heading_pulse', 'pulse_per_mps',
@@ -95,4 +107,4 @@ def generate_launch_description():
     estop = Node(package=HW_PKG, executable='estop', name='estop', output='screen', additional_env=NODE_ENV,
                  condition=IfCondition(LaunchConfiguration('use_estop')))
     hint = LogInfo(msg=f"\n  ▶ 메뉴는 별 터미널에서:  ros2 run {PKG} prompt\n")
-    return LaunchDescription(decl + [gps, arduino, joy_gui, joy_nogui, driving, mapping, record, estop, hint])
+    return LaunchDescription(decl + [gps, arduino, joy_gui, joy_nogui, hud, driving, mapping, record, estop, hint])

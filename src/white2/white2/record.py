@@ -3,7 +3,7 @@
 """
 record.py ― 주행 기록 [white2 — gold white1/record.py → white/record.py 계승]
 ════════════════════════════════════════════════════════════════════════════════
-    ros2 run white2 record           (one_launch.py 가 함께 띄운다 — use_record:=false 로 끈다)
+    ros2 run white2 record           (one.launch.py 가 함께 띄운다 — use_record:=false 로 끈다)
     ros2 run white2 record --force   driving 없이 지금부터 계속 기록 (손으로 몰며 계측할 때)
 
 자율주행 구간에 주고받는 토픽을 ★CSV 파일 하나★ 에 담는다. 구독만 하는 노드라 제어에 끼어들지 않는다.
