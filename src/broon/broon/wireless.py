@@ -11,6 +11,8 @@ ROS 를 import 하지 않는다. joy 노드가 쓴다.
   · ★Wi-Fi 모드(joy 인자 hotspot:=true, 런치 use_hotspot — 기본)★ : joy 노드가 켜지는 즉시 핫스팟(AP)을 만들고, 끝나면 내린다.
     ★휴대폰만 조종한다 — 실물 조이스틱 포트는 열지 않고 joy 창도 띄우지 않는다★ (상태는 콘솔에 1 초마다 한 줄).
     도중에 내려가 있으면(CHECK_S 마다 본다) 다시 만들고, 실패하면 RETRY_S 뒤 다시.
+    ★외장 무선랜이 없으면 핫스팟을 켜지 않고(도우미도 부르지 않고) 기다린다 → 꽂혀 잡히는 순간 그것으로 만든다★
+    (2026-12-02 사용자 지정 — 아래 '핫스팟' 의 waiting).
   · Wi-Fi 비활성화 모드(hotspot:=false) : 실물 조이스틱 + 창만. 핫스팟 · UDP 없음.
   · 휴대폰 broon 앱 : Wi-Fi 단추 → AP_SSID 를 찾아 붙는다(Android WifiNetworkSpecifier) → AP_IP:UDP_PORT 로 명령.
     앱의 터치 모드 · 조이스틱 모드(휴대폰에 조이스틱 아두이노를 OTG 로 꽂음) 둘 다 같은 규약으로 보낸다.
@@ -18,8 +20,12 @@ ROS 를 import 하지 않는다. joy 노드가 쓴다.
   · SSID · 비밀번호는 코드에 둔다(사용자 지정 — ★공개 리포에 보인다★).
 
 핫스팟 — ★USB 외장 무선랜(외장 안테나)에만 띄운다 · 내장 Wi-Fi 는 건드리지 않는다★ (2026-12-01 사용자 지정)
-  도우미가 sysfs 경로가 USB 인 무선 장치만 고른다(지금 RTL8822BU wlx1cbfce563fe2). 외장 무선랜이 없으면 만들지 않는다 —
-  RETRY_S 마다 다시 보므로 꽂으면 그때 켜진다. 내장 무선칩(Intel AX211, wlo1)의 Wi-Fi 인터넷 · 원격 E-STOP 은 그대로다.
+  도우미가 sysfs 경로가 USB 인 무선 장치만 고른다(지금 RTL8822BU wlx1cbfce563fe2). 내장 무선칩(Intel AX211, wlo1)의
+  Wi-Fi 인터넷 · 원격 E-STOP 은 그대로다.
+  ★외장 무선랜이 없으면 만들지 않고 기다린다★ (2026-12-02 사용자 지정, 그 전에는 RETRY_S 30 s 마다 도우미를 불러 봤다) —
+  joy 가 EXT_POLL_S(1 s)마다 같은 기준(sysfs 의 /sys/class/net/<장치>/device 가 USB 인 무선 장치, external_wifi)으로
+  보기만 한다(root · 외부 명령 없이). 꽂혀 잡히면 NetworkManager 가 그 장치를 쓸 수 있게 될 때까지(unavailable 이
+  풀릴 때까지, 최대 EXT_READY_WAIT_S) 기다렸다가 곧바로 도우미 up 을 부른다. 켜진 뒤 빠지면 곧바로 다시 기다린다.
   (2026-11-23 ~ 11-30 은 내장칩을 핫스팟 전용으로 써서 켜진 동안 Wi-Fi 인터넷이 끊겼다. 같은 칩에 가상 AP 를 더 만드는
    처음 설계는 AX211 이 managed 를 하나만 허락해(EBUSY) 안 됐다.)
   만들기 · 지우기는 root 가 필요하다 → 도우미 /usr/local/sbin/broon-ap (src/broon/hotspot/broon-ap)를 `sudo -n` 으로 부른다.
@@ -44,6 +50,7 @@ UDP 규약 — ASCII, 데이터그램 하나 = 줄 하나 (끝 줄바꿈은 있�
 """
 
 import ipaddress
+import os
 import socket
 import subprocess
 import threading
@@ -63,6 +70,10 @@ UP_TIMEOUT_S = 100.0                     # 도우미 'up' 최대 (후보 대역 
 DOWN_TIMEOUT_S = 15.0
 RETRY_S = 30.0                           # 실패하면 이만큼 뒤에 다시
 CHECK_S = 15.0                           # 켜진 뒤 이 간격으로 살아 있나 본다
+EXT_POLL_S = 1.0                         # 외장 무선랜을 기다리는 동안 · 켜진 동안 빠졌나 이 간격으로 본다 (sysfs 만)
+EXT_READY_WAIT_S = 15.0                  # 꽂힌 뒤 NetworkManager 가 그 장치를 쓸 수 있게 될 때까지 기다리는 최대
+EXT_RACE_RETRY_S = 2.0                   # 꽂힌 직후 도우미가 아직 못 봐서 실패했으면 이만큼 뒤 다시 (RETRY_S 대신)
+OLD_IFACE = 'broonap0'                   # 처음 설계의 가상 인터페이스 (broon-ap 의 OLD_IFACE) — 고르지 않는다
 
 # ── 휴대폰 링크 ──
 PROTO = 'BRN1'
@@ -93,10 +104,52 @@ def format_reply(seq, state, estop, fb):
     return f"{REPLY},{seq},{state},{1 if estop else 0},{tail}"
 
 
+def external_wifi():
+    """USB 로 붙은 무선 장치 이름(이름순 첫 것) 또는 None — ★sysfs 만 본다★ (root · 외부 명령 없음, 매 초 불러도 된다).
+    도우미 broon-ap 의 wifi_dev 와 같은 기준 : /sys/class/net/<장치> 가 무선이고 device 가 …/usb… 아래. 내장(PCI)은 고르지 않는다."""
+    base = '/sys/class/net'
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return None
+    for d in names:
+        if d == OLD_IFACE:
+            continue
+        p = os.path.join(base, d)
+        if not (os.path.isdir(os.path.join(p, 'wireless')) or os.path.exists(os.path.join(p, 'phy80211'))):
+            continue
+        if '/usb' in os.path.realpath(os.path.join(p, 'device')):
+            return d
+    return None
+
+
+def device_present(dev):
+    """그 네트워크 장치가 아직 붙어 있나 (sysfs)."""
+    return os.path.exists(os.path.join('/sys/class/net', dev))
+
+
+def nm_device_state(dev):
+    """NetworkManager 가 본 그 장치의 상태 문자열 (disconnected · connected · unavailable …), 목록에 없으면 None,
+    nmcli 를 못 쓰면 '?' (그때는 기다리지 않고 도우미에 맡긴다). 읽기만 한다 — root 가 필요 없다."""
+    try:
+        r = subprocess.run(['nmcli', '-t', '-f', 'DEVICE,TYPE,STATE', 'device', 'status'],
+                           capture_output=True, text=True, timeout=5.0)
+    except (OSError, subprocess.TimeoutExpired):
+        return '?'
+    if r.returncode != 0:
+        return '?'
+    for line in r.stdout.splitlines():
+        parts = line.split(':')
+        if len(parts) >= 3 and parts[0] == dev:
+            return parts[2] if parts[1] == 'wifi' else None
+    return None
+
+
 class Hotspot:
     """도우미(broon-ap)를 `sudo -n` 으로 불러 핫스팟을 올리고 내린다. 부르는 일은 스레드에서 — 호출자를 막지 않는다.
 
-    state : off(안 만듦) · starting · on · failed(다음 시도는 RETRY_S 뒤) · stopping
+    state : off(안 만듦) · waiting(외장 무선랜이 없다 — EXT_POLL_S 마다 보다가 잡히면 곧바로 starting) · starting · on ·
+            failed(다음 시도는 RETRY_S 뒤 — 그사이 외장 무선랜이 빠지면 waiting) · stopping
     """
 
     def __init__(self, log_info, log_warn):
@@ -106,6 +159,8 @@ class Hotspot:
         self.detail = ''                 # 화면용 한 줄 (대역 · 채널 · 실패 이유)
         self.next_try = 0.0
         self.next_check = 0.0
+        self.next_poll = 0.0             # 외장 무선랜을 다음에 볼 때 (EXT_POLL_S)
+        self.dev = None                  # 핫스팟을 띄운 외장 무선랜 장치 이름
         self.touched = False             # 한 번이라도 up 을 불렀다 → 끝낼 때 down
         self.closing = False
 
@@ -128,16 +183,61 @@ class Hotspot:
         return last[:160]
 
     def request_up(self, now):
-        """올리기 시작했으면 True. 이미 올라가는 중 · 켜짐 · 재시도 대기면 False."""
+        """올리기 시작했으면 True. 이미 올라가는 중 · 켜짐 · 재시도 대기 · 외장 무선랜 대기면 False.
+        joy 가 tick 마다 부른다 — 외장 무선랜은 EXT_POLL_S 마다 sysfs 로만 본다(도우미는 잡혔을 때만 부른다)."""
         with self.lock:
-            if self.closing or self.state in ('starting', 'on', 'stopping') or now < self.next_try:
+            if self.closing or self.state in ('starting', 'stopping') or now < self.next_poll:
                 return False
+            self.next_poll = now + EXT_POLL_S
+            state, used = self.state, self.dev
+        if state == 'on':
+            # 켜진 동안 외장 무선랜이 빠졌으면 곧바로 기다리기로 (CHECK_S 를 기다리지 않는다)
+            if used and not device_present(used):
+                with self.lock:
+                    if self.state == 'on' and not self.closing:
+                        self.state, self.dev = 'waiting', None
+                        self.detail = "외장 USB 무선랜이 빠졌다 — 다시 꽂으면 바로 켠다"
+                        self.log_warn(f"📶 외장 무선랜 {used} 이 빠졌다 — 핫스팟이 꺼졌다. 다시 꽂히는 즉시 만든다")
+            return False
+        dev = external_wifi()
+        with self.lock:
+            if self.closing or self.state != state:
+                return False
+            if dev is None:
+                if self.state != 'waiting':
+                    self.state = 'waiting'
+                    self.detail = "외장 USB 무선랜 기다리는 중 — 꽂으면 바로 켠다"
+                    self.log_info("📶 외장 USB 무선랜이 없다 — 핫스팟을 켜지 않고 기다린다 (꽂혀 잡히는 즉시 만든다 · "
+                                  "내장 Wi-Fi 는 쓰지 않는다)")
+                return False
+            if self.state == 'failed' and now < self.next_try:
+                return False
+            was_waiting = self.state == 'waiting'
             self.state, self.touched = 'starting', True
-            self.detail = f"만드는 중 — {AP_SSID}"
-        threading.Thread(target=self._up, daemon=True).start()
+            self.detail = f"만드는 중 — {AP_SSID} ({dev})"
+        if was_waiting:
+            self.log_info(f"📶 외장 USB 무선랜 {dev} 이 잡혔다 — 곧바로 핫스팟을 만든다")
+        threading.Thread(target=self._up, args=(dev,), daemon=True).start()
         return True
 
-    def _up(self):
+    def _wait_nm(self, dev):
+        """꽂힌 직후에는 NetworkManager 가 장치를 아직 못 쓴다(목록에 없거나 unavailable) — 쓸 수 있게 될 때까지
+        최대 EXT_READY_WAIT_S 기다린다. 기다리는 중 빠지거나 끝내는 중이면 False."""
+        t_end = time.monotonic() + EXT_READY_WAIT_S
+        while True:
+            st = nm_device_state(dev)
+            if st == '?' or (st is not None and not st.startswith(('unavailable', 'unmanaged'))):
+                return True
+            with self.lock:
+                if self.closing:
+                    return False
+            if not device_present(dev) or time.monotonic() >= t_end:
+                return True              # 판단은 도우미에 맡긴다 (실패하면 아래에서 다시)
+            time.sleep(0.3)
+
+    def _up(self, dev):
+        if not self._wait_nm(dev):
+            return
         code, out = self._run(['up', AP_SSID, AP_PSK], UP_TIMEOUT_S)
         ok_line = next((ln for ln in out.splitlines() if ln.startswith('OK ')), None)
         with self.lock:
@@ -145,16 +245,18 @@ class Hotspot:
                 return
             if code == 0 and ok_line:
                 _, band, ch, dev = (ok_line.split() + ['?', '?', '?'])[:4]
-                self.state = 'on'
+                self.state, self.dev = 'on', dev
                 # 화면 한 줄에 들어가게 짧게 (joy 창은 크기가 고정이다)
                 self.detail = f"켜짐 · {AP_SSID} · {'5 GHz' if band == 'a' else '2.4 GHz'} {ch}ch · {AP_IP}:{UDP_PORT}"
                 self.next_check = time.monotonic() + CHECK_S
                 self.log_info(f"📶 핫스팟 {self.detail} (외장 무선랜 {dev} — 내장 Wi-Fi 접속은 그대로)")
             else:
-                self.state = 'failed'
+                self.state, self.dev = 'failed', None
                 self.detail = self._why(code, out)
-                self.next_try = time.monotonic() + RETRY_S
-                self.log_warn(f"📶 핫스팟을 못 만들었다 — {self.detail} ({RETRY_S:.0f}s 뒤 다시)")
+                # 꽂힌 직후 도우미가 아직 장치를 못 본 것이면 곧 다시 (빠졌으면 다음 tick 에 waiting 으로)
+                wait = EXT_RACE_RETRY_S if '외장 USB 무선랜이 없다' in out else RETRY_S
+                self.next_try = time.monotonic() + wait
+                self.log_warn(f"📶 핫스팟을 못 만들었다 — {self.detail} ({wait:.0f}s 뒤 다시)")
 
     def maybe_check(self, now):
         """켜진 동안 CHECK_S 마다 살아 있나 본다 — 내려가 있으면 off 로 (joy 가 다음 tick 에 다시 올린다)."""
@@ -170,7 +272,7 @@ class Hotspot:
             if self.closing or self.state != 'on':
                 return
             if code != 0:
-                self.state, self.detail = 'off', f"내려가 있다 ({self._why(code, out)})"
+                self.state, self.dev, self.detail = 'off', None, f"내려가 있다 ({self._why(code, out)})"
                 self.log_warn(f"📶 핫스팟이 내려갔다 — {out[-120:] if out else code}")
 
     def down(self):

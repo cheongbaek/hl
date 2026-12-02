@@ -14,10 +14,13 @@ driving 의 경로추종(black 제어)은 ★뒷차축★ 을 기준점으로 �
   안테나가 끌고 가는 '끌려가는 점' 으로 볼 수 있다 — 트레일러 뒷바퀴가 견인고리를 따라가는 것과 같다.
   안테나의 새 자리 F 가 오면 :  방향 = (F − 뒷차축의 지난 자리),  뒷차축 = F − d·방향.
   · 조향각 · 자이로 없이 헤딩이 나온다. 첫 헤딩이 조금 틀려도 앞으로 가면서 d 의 몇 배 거리 안에 줄어든다.
-  · 서 있을 때 GPS 잡음(1~2 cm)은 헤딩을 흔들 뿐 쌓이지 않는다(뒷차축 자리는 축 방향으로만 조금 움직인다).
-    순간 흔들림은 잡음 ÷ d — d 1.0 m, 잡음 1.5 cm 면 약 0.9°.
-  · 한 걸음(10 Hz) 동안 뒷차축이 간 만큼 방향이 늦게 잡히므로 가운데 점으로 한 번 고친다(set 주석).
-    남는 지연은 급선회에서 1° 안쪽이다.
+  · 서 있을 때 GPS 잡음(1~2 cm)은 헤딩을 흔들 뿐 거의 쌓이지 않는다(뒷차축 자리는 축 방향으로만 조금 움직인다 —
+    흰 잡음 1.5 cm 시뮬레이션 중앙값 100 s 에 6 mm). 순간 흔들림은 잡음 ÷ d — d 0.73 m, 잡음 1.5 cm 면 약 1.2°.
+  · ★현 방향 보정★ (2026-12-02) : 한 걸음(10 Hz) 동안 뒷차축은 원호를 그리므로 지난 자리에서 새 안테나를 곧장 보면
+    덜 돈 방향이 나온다. 지난 자리 → 새 자리의 현 방향을 (지난 헤딩 + 새 헤딩)/2 로 보고 그 현 위에서 새 뒷차축을 찾는다
+    (feed 주석). 그 전 '가운데 점' 계산은 아무 일도 하지 않아 급선회에서 2 ~ 4° 늦었다.
+  · ★d = 뒷차축 → 안테나 거리가 맞아야 한다★ — 틀리면 선회 중 헤딩이 틀어진다(10 cm 에 20° 조향 약 3°).
+    ssss2222 듀얼 기록(2026-11-30) 대조로 늦음이 0 이 되는 d 는 0.72 ~ 0.76 m(횡가속과 무관 = 휠베이스 0.73)였다.
   · ★전진 전용★ 이다. 후진하면 끌려가는 점이 미는 점이 되어 헤딩이 서서히 뒤집힌다.
   · 위치가 튀면(Float) 헤딩도 튄다 — max_turn_deg 로 한 번에 돌 수 있는 양을 차가 실제로 돌 수 있는
     만큼으로 막는다(turn_limit_deg).
@@ -25,10 +28,12 @@ driving 의 경로추종(black 제어)은 ★뒷차축★ 을 기준점으로 �
 ────────────────────────────────────────────────────────────────────────────────
  DualPose — 전방 + 후방 안테나 (white2)
 ────────────────────────────────────────────────────────────────────────────────
-  기준점 = 후방 안테나(뒷차축 위). 안테나 간격 B(base_m)는 실측해서 넣는다.
+  기준점 = 후방 안테나(뒷차축 위). 안테나 간격 B(base_m)는 실측해서 넣는다 (2026-12-02 기본 0.73 = 휠베이스 —
+  후방 안테나를 뒷차축 위, 전방 안테나를 앞차축 위에 둔다는 뜻. 사용자 지정).
   · 둘 다 dual_min_q(기본 RTK Float) 이상이고 두 점 거리가 B ± tol : ★DUAL★ — 헤딩 = 후방 → 전방 방향, 위치 = 후방.
     서 있어도 된다. (2026-11-30 사용자 지정 — Float 도 듀얼. 그 전에는 둘 다 Fixed 일 때만이었다 = dual_min_q 4)
-    ★첫 헤딩은 둘 다 Fixed 일 때만 잡는다★ (사용자 지정: Fixed 에서만 헤딩을 잡는다).
+    ★첫 헤딩은 둘 다 '출발 등급' 일 때만 잡는다★ — update(first_ok=…) 로 driving 이 정한다
+    (2026-12-02 사용자 지정 : RTK Fixed, 또는 Float 이면서 hAcc 가 driving 의 START_FLOAT_MAX_HACC_M 이하. 그 전에는 Fixed 만).
   · 한쪽만 믿을 수 있을 때(한쪽이 dual_min_q 미만 · 두절, 또는 둘 다 측위했는데 간격이 안 맞는 오고정) :
       후방만 → ★REAR★  위치 = 후방, 헤딩 = 후방 안테나의 이동 방향으로 잇는다(CourseHeading).
       전방만 → ★FRONT★ 위 FrontTracker 로 후방 자리와 헤딩을 잇는다.
@@ -64,6 +69,7 @@ class FrontTracker:
     """앞쪽 안테나(끌려가는 점에서 d 앞) 궤적 → 끌려가는 점(뒷차축) 위치 · 헤딩."""
 
     INIT_DIST_M = 0.5        # auto_init : 첫 점에서 이만큼 움직이면 그 방향을 첫 헤딩으로 삼는다
+    CHORD_ITER = 3           # 현 방향 보정 되풀이 횟수 (3 번이면 0.01° 안으로 모인다)
 
     def __init__(self, d):
         self.d = float(d)
@@ -106,14 +112,24 @@ class FrontTracker:
             self.set(fx, fy, math.degrees(math.atan2(dy, dx)))   # 곧게 움직였다고 본다 — 틀려도 가면서 줄어든다
             return True
         rx, ry = self.r
-        if math.hypot(fx - rx, fy - ry) < 1e-6:
+        ax, ay = fx - rx, fy - ry                # 지난 뒷차축 → 새 안테나
+        if math.hypot(ax, ay) < 1e-6:
             return True
-        # ① 지난 자리에서 본 방향 → 임시 새 자리  ② 지난 자리와 임시 자리의 가운데에서 다시 본다
-        #    (뒷차축이 이번 걸음에 간 만큼 ①은 방향을 늦게 본다 — 가운데 점이 그 지연을 절반으로 줄인다)
-        h1 = math.atan2(fy - ry, fx - rx)
-        mx = 0.5 * (rx + fx - self.d * math.cos(h1))
-        my = 0.5 * (ry + fy - self.d * math.sin(h1))
-        h = math.degrees(math.atan2(fy - my, fx - mx))
+        # ★현 방향 보정★ (2026-12-02) — 한 걸음 동안 뒷차축은 원호를 그리므로 지난 자리 → 새 자리(현)의 방향은
+        #   (지난 헤딩 + 새 헤딩) / 2 다. 그 현 위에서 새 안테나와 거리 d 인 점이 새 뒷차축 — 새 헤딩은 거기서 안테나를
+        #   본 방향이다. 새 헤딩이 현 방향에 들어 있으므로 CHORD_ITER 번 되풀이한다(첫 값 = 지난 자리에서 본 방향).
+        #   (옛 계산 '② 지난 자리와 임시 자리의 가운데에서 다시 본다' 는 두 점이 같은 직선 위라 ①과 같았다 —
+        #    선회 중 늦음이 그대로 남았다. ssss2222 듀얼 기록 대조 : d 0.73 에서 늦음 183 ms → ≈ 0, 평균 오차 3.0° → 1.1°)
+        h0 = math.radians(self.heading)
+        h = math.atan2(ay, ax)
+        for _ in range(self.CHORD_ITER):
+            c = h0 + 0.5 * math.atan2(math.sin(h - h0), math.cos(h - h0))     # 현 방향
+            ux, uy = math.cos(c), math.sin(c)
+            b = ux * ax + uy * ay
+            disc = b * b - (ax * ax + ay * ay - self.d * self.d)
+            t = max(0.0, b - math.sqrt(disc) if disc >= 0.0 else b)          # 현을 따라 간 거리 (뒤로는 안 간다)
+            h = math.atan2(ay - t * uy, ax - t * ux)
+        h = math.degrees(h)
         if max_turn_deg is not None:
             dh = wrap180(h - self.heading)
             h = self.heading + max(-max_turn_deg, min(max_turn_deg, dh))
@@ -160,7 +176,7 @@ class DualPose:
         self.B = float(base_m)
         self.L = float(wheelbase_m)
         self.tol = float(base_tol_m)
-        self.alpha = float(dual_alpha)       # DUAL 헤딩 평활(1 = 그대로). 두 점 잡음 1.5 cm · B 1 m 면 한 표본 ±1.2°
+        self.alpha = float(dual_alpha)       # DUAL 헤딩 평활(1 = 그대로). 두 점 잡음 1.5 cm · B 0.73 m 면 한 표본 ±1.7°
         self.front = FrontTracker(self.B)
         self.course = CourseHeading(self.L)
         self.reset()
@@ -185,9 +201,10 @@ class DualPose:
         h = math.radians(self.heading)
         return self.x + self.B * math.cos(h), self.y + self.B * math.sin(h)
 
-    def update(self, f, r, v_ms, dt_s, min_q=Q_FLOAT, dual_min_q=Q_FLOAT):
+    def update(self, f, r, v_ms, dt_s, min_q=Q_FLOAT, dual_min_q=Q_FLOAT, first_ok=None):
         """f, r = (x, y, quality) 또는 None (그 시각에 측위 없음). 자세를 갱신했으면 True.
-        min_q 미만인 점은 버린다. 둘 다 dual_min_q 이상 · 간격 정상이면 DUAL(첫 헤딩만은 둘 다 Fixed)."""
+        min_q 미만인 점은 버린다. 둘 다 dual_min_q 이상 · 간격 정상이면 DUAL.
+        first_ok = 첫 헤딩을 잡아도 되는 쌍인가(둘 다 출발 등급 — driving 이 hAcc 로 정한다). None 이면 둘 다 Fixed."""
         f = f if f is not None and f[2] >= min_q else None
         r = r if r is not None and r[2] >= min_q else None
         f_fix = f is not None and f[2] >= Q_FIXED
@@ -196,8 +213,10 @@ class DualPose:
         dual_grade = f is not None and r is not None and f[2] >= dual_min_q and r[2] >= dual_min_q
         self.base_bad = dual_grade and abs(self.base - self.B) > self.tol
         dual = dual_grade and not self.base_bad
-        if dual and self.heading is None and not (f_fix and r_fix):
-            dual = False                     # 첫 헤딩은 둘 다 Fixed 일 때만
+        if first_ok is None:
+            first_ok = f_fix and r_fix
+        if dual and self.heading is None and not first_ok:
+            dual = False                     # 첫 헤딩은 둘 다 출발 등급일 때만
         self.suspect = False
         if dual and self.heading is not None and dt_s < 0.5:      # 오래 끊겼다 돌아온 첫 해는 그대로 받는다
             h = math.degrees(math.atan2(f[1] - r[1], f[0] - r[0]))
@@ -219,7 +238,7 @@ class DualPose:
             self.mode = MODE_DUAL
             return True
         if self.heading is None:
-            return False                     # 첫 헤딩은 둘 다 Fixed(간격 정상)일 때만 잡는다
+            return False                     # 첫 헤딩은 둘 다 출발 등급(간격 정상)일 때만 잡는다
         use = self._choose(f, r, f_fix, r_fix, v_ms, dt_s)
         if not self.suspect:
             self._suspect_n = 0

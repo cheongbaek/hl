@@ -134,6 +134,8 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
   `sb` = ★지금 폴더의★ `source install/setup.bash`(워크스페이스로 옮긴 뒤 쓴다 — gold_ws 에서도 같게) ·
   `hlsb` = cd ~/hl_ws 뒤 `source install/setup.bash` (2026-11-30 — 옛 `sbhl` 은 없앴다) · `hl` = cd ~/hl_ws · `w1` / `w1_off` = white1 one.launch.py `use_hotspot:=true` / `false` ·
   `w2` / `w2_off` = white2 one.launch.py 같은 인자(2026-11-30 부터 white2 도 joy 를 띄워 효과가 있다) ·
+  ★`w1_slow` / `w2_slow`★ = `w1` / `w2` + `max_pulse:=20` (2026-12-02 — 느린 자율주행, 속도 상한 20 펄스. 상한을 바꾸려면 bashrc 의 그 숫자를
+  고치거나 `w1 max_pulse:=15` 처럼 손으로 준다) ·
   `w1p` / `w2p` = 별 터미널의 `ros2 run white1 prompt` / `ros2 run white2 prompt` ·
   `gps` = ros2 run broon gps_setting · `fuck` = ros2 run broon kill (남은 ROS2 정리, 2026-11-30) · `ccw1` · `ccw2` · `ccbr` = cd ~/hl_ws 뒤 `colcon build --packages-select` white1 · white2 · broon ·
   `ccb` = cd ~/hl_ws 뒤 전체 `colcon build` · ★`ehdna`(한글 자판 '도움') = 이 축약어 목록을 보여 준다★(2026-11-30 — bashrc 묶음의 alias 줄을
@@ -167,15 +169,19 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
 ### white1 · white2 가 white 와 다른 점 (사용자 지정 2026-11-11)
 
 - **IMU · 바퀴 속도를 쓰지 않는다.** 헤딩은 GPS 만으로(`pose.py`), 속도는 GPS 지면속도로 본다.
-- **출발은 RTK Fixed 에서만**(white2 는 둘 다 Fixed + 안테나 간격 정상). 아니면 출발을 거절한다.
+- **출발은 '출발 등급' 에서만** = RTK Fixed, 또는 ★RTK Float 이면서 hAcc ≤ 0.20 m★ (2026-12-02 사용자 지정 — 그 전엔 Fixed 만.
+  값은 두 driving.py 상단 `START_FLOAT_MAX_HACC_M`). white2 는 둘 다 출발 등급 + 안테나 간격 정상. 아니면 출발을 거절한다.
+  white1 의 헤딩 잡는 직진 구간도 출발 등급 점만 쓴다 — hAcc 가 σ 의 하한이라 Float 0.20 m 면 약 3.8 m 굴러야 확정된다.
   **주행 중에는 Float 여도 계속 간다.** Float 미만(단독 · DGNSS) · 두절이면 서서 기다렸다 그 자리에서 재개한다.
 - white2 : ★헤딩 = 같은 측위 시각의 후방 → 전방 방향(매 측위)★ — 둘 다 `dual_min_quality`(기본 Float, 2026-11-30 사용자 지정 — 그 전엔 Fixed)
-  이상이고 간격이 `antenna_base_m ± base_tol_m` 일 때. 첫 헤딩(출발)은 둘 다 Fixed 에서만. 한쪽이 Float 미만 · 두절 · 오고정(간격이 틀림)이면
+  이상이고 간격이 `antenna_base_m ± base_tol_m` 일 때. 첫 헤딩(출발)은 둘 다 출발 등급에서만. 한쪽이 Float 미만 · 두절 · 오고정(간격이 틀림)이면
   **믿을 수 있는 쪽 하나로** 간다 — 그쪽에서 헤딩 방향으로 안테나 간격만큼 떨어진 곳이 다른 안테나 자리다(사용자 표현 "1 m 보간").
 - ★white1 (2026-11-19 부터) · white2 (2026-11-30 부터)★ 명령은 우노 규약 그대로 **펄스 · 도 정수** — `/cmd_vel`(Int32MultiArray) =
   [펄스 0 ~ 92, 조향 −21 ~ 21 (− 좌 · + 우)]. 안의 계산은 black 그대로 m/s · 도(+ 좌)이고 `send()` 에서 바꾼다.
   펄스 = m/s × `pulse_per_mps`(45 — ★11-26 기록 실측은 ≈ 36.5★, A5. 비교 시험이 끝날 때까지 둘 다 45, 사용자 결정 2026-11-30).
   속도 인자 `cruise_pulse` 75 · `min_pulse` 50 · `heading_pulse` 50 (white1 만 — 옛 6 · 4 · 4 km/h). 조향 보정은 중립(트림 0 · 게인 1.0 · 상한 21°).
+  ★`max_pulse`★ (2026-12-02) = 속도 상한 — 주면 순항 · 최저 · (white1) 헤딩 직진을 모두 그 밑으로 누른다. 기본 0 = 따로 없음.
+  12-02 가짜 GPS 시험(white1, max_pulse 20) : /cmd_vel 최대 20 펄스. ★20 펄스로 실제 우노가 움직이는지는 아직★.
   ★white2 의 경로추종 제어 · 튜닝값 · 조향 보정 · 조이스틱 개입 · E-STOP 은 white1 과 값까지 같다★(비교 시험 — 다른 것은 위치 · 헤딩 · 출발 방식뿐.
   white2 는 선 채로 헤딩을 잡고 0 에서 램프로 출발, white1 은 50 펄스로 곧게 굴러가며 잡는다).
 - ★조이스틱(white1)★ — SWA ON 이면 broon/joy 가 `/cmd_vel` 을 내고 `/joy318`(Int32 1)을 0.1 s 마다 낸다. SWA OFF 면 스틱을 무시한다.
@@ -189,7 +195,7 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
 | 차량 | 헤네스 브룬 T870 (B부 4절). 휠베이스 **0.73 m**(레거시 코드 값 — 제어가 이 값을 쓴다) |
 | GPS | u-blox ZED-F9P × 2 + NGII VRS NTRIP(접속 정보 `tool/info.md`). USB 로는 둘이 똑같아 **칩 고유 ID 로만** 가른다 |
 | GPS 배치 | ★**2026-11-30 부터 2번 `55408a3e9f` = 전방, 1번 `54401a3a98` = 후방**★ (사용자가 의도해 바꿨다 — 그 전 11-11 ~ 은 1번 = 전방) — `src/broon/config/gps_setting.json` 이 정본 (`ros2 run broon gps_setting` 으로 바꾼다). ⚠️ `broon/gpsdev.py` 의 `DEFAULT_SETTING`(설정 파일이 없을 때만 쓴다)은 아직 옛 배치(1번 = 전방)다 |
-| 안테나 자리 | white : 뒷차축 위 / white1 : 전방(뒷차축 앞 `antenna_base_m`) / white2 : 전방 + 후방(뒷차축 위), 간격 `antenna_base_m` |
+| 안테나 자리 | white : 뒷차축 위 / white1 : 전방(뒷차축 앞 `antenna_base_m`) / white2 : 전방 + 후방(뒷차축 위), 간격 `antenna_base_m` — ★2026-12-02 둘 다 기본 0.73 m = 휠베이스★ |
 | 안테나 간격 | **1.0 m** (사용자 지정 2026-11-11). ⚠️ 휠베이스 0.73 m 와 다르다 — 안테나가 정확히 두 차축 위라면 같아야 한다. **실측 필요**(A5) |
 | IMU | iAHRS (CP210x) — `white` 만 쓴다 |
 | 아두이노 (새) | 구동 **UNO R4 Minima** = `tool/arduino_code/broon_1119.ino`(전방 · 후방 구동 + 조향), 조이스틱 **Nano(FTDI)** = `tool/joy_nano.ino` 또는 **Mega 2560** = `tool/joy_nolcd.ino` (LCD 판 `tool/joy.ino` 는 broon 과 안 맞는다 — 2026-11-19 LCD 제거). 규약 아래 절 |
@@ -228,7 +234,10 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
   · Wi-Fi 비활성화 모드(`use_hotspot:=false` — `w1_off` · `w2_off`) : 실물 조이스틱 + 창만. 핫스팟 · UDP 없음, 지난번에 남은 핫스팟은 내린다.
   · ★핫스팟은 USB 외장 무선랜(외장 안테나)에만★ — 도우미 `src/broon/hotspot/broon-ap` 가 sysfs 경로가 USB 인 무선 장치만 고른다
     (지금 RTL8822BU `wlx1cbfce563fe2`, rtw_8822bu). ★내장 Wi-Fi(Intel AX211 `wlo1` — 이 PC 의 인터넷 · 원격 E-STOP)는 고르지 않는다★ —
-    외장 무선랜이 없으면 만들지 않고 30 s 마다 다시 본다. 대역 ★2.4 GHz 6 먼저★ → 5 GHz 36 → 149, 그 랜카드가 AP 를 못 띄우는 채널(iw 의
+    ★외장 무선랜이 없으면 핫스팟을 켜지 않고(도우미도 부르지 않고) 기다리다가, 꽂혀 잡히는 순간 그것으로 만든다★(2026-12-02 사용자 지정 —
+    joy 가 1 s 마다 sysfs 만 보고, 잡히면 NetworkManager 가 그 장치를 쓸 수 있게 될 때까지 최대 15 s 기다렸다 곧바로 up. 켜진 뒤 빠지면
+    곧바로 다시 기다린다. 그 전에는 30 s 마다 도우미를 불러 봤다. 가짜 도우미 · 가짜 장치로만 시험 — ★실제 꽂기 시험은 아직★).
+    대역 ★2.4 GHz 6 먼저★ → 5 GHz 36 → 149, 그 랜카드가 AP 를 못 띄우는 채널(iw 의
     no IR · disabled · radar)은 건너뛴다(곧바로 켜지게). 국가 설정이 00 이라 외장 랜카드의 5 GHz 는 주변 AP 신호를 본 뒤에만 열려
     ★때에 따라 다르다★. ★2026-12-01 실측 : 5 GHz 36ch AP 는 떴지만 휴대폰(S25 Ultra)이 48 s 동안 못 붙었고, 2.4 GHz 6ch 에는 곧바로
     붙어 DHCP 10.42.0.228 을 받았다 → 2.4 GHz 를 먼저 쓴다★ (그 전 순서 5 GHz 먼저는 내장 Intel 칩 시절 것).
@@ -275,7 +284,12 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
 
 2026-11-11 기준. **white1 · white2 · broon 은 실차 · 실제 수신기로 돌려 본 적이 없다** — 가상 차량 시뮬레이션과 가상 시리얼 포트로만 확인했다.
 
-- [ ] **안테나 간격 · 자리** : `antenna_base_m`(기본 1.0). white2 는 출발 때 실측 평균을 알려 준다 — 그 값으로 맞춘다. white1 은 뒷차축 → 안테나 거리를 줄자로.
+- [ ] **안테나 간격 · 자리** : `antenna_base_m` ★2026-12-02 white1 · white2 모두 기본 1.0 → 0.73(= 휠베이스, 사용자 지정)★.
+      근거 — ssss2222 듀얼 기록(11-30 D1 ~ D3)의 전방 궤적에 white1 계산(현 방향 보정)을 다시 돌려 두 안테나 헤딩과 견주면 늦음이 0 이 되는
+      d 가 0.72 ~ 0.76 m 였고 횡가속(0 ~ 1.3 m/s²)과 무관했다 = 미끄럼이 아니라 장착 위치. 그때 잰 두 안테나 간격은 중앙값 0.904 m 였다 →
+      전방 안테나 ≈ 앞차축 위, 후방 안테나는 뒷차축보다 ~16 cm 뒤였던 것으로 본다. white2 는 ★후방 안테나를 뒷차축 위로 옮겨 간격도 0.73 이
+      된다는 전제★(사용자 선택 '기본값만 0.73', `rear_antenna_offset_m` 0 그대로) — 옮기지 않으면 실제 0.90 과 0.17 차이라 ±0.2 검사를 겨우
+      통과하고 뒷차축 자리가 16 cm 틀린다. 출발 때 알려 주는 실측 평균 · 줄자(전방 안테나 → 뒷차축 중심)로 확인할 것.
 - [ ] **휠베이스** 0.73 m 가 지금 차에 맞는지(레거시 코드 값). 안테나가 두 차축 바로 위라면 간격과 같아야 한다.
 - [ ] **broon 개편(2026-11-19)** : arduino · joy · record · check · kill 과 white1 driving · mapping · prompt 를 가짜 시리얼 포트(가짜 메가 · 우노)와
       가상 차량(자전거 모형 + 가짜 GPS)으로만 돌려 봤다 — 판별 0.5 s, SWA OFF 무시 · ON 순간 "0 0" · 스틱 0 이면 0.5 s 뒤 조용,
@@ -331,8 +345,12 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
       1.37 m/s 에서 조향 8 · 14 · 20° → 0.8 · 1.5 · 2.1°(뒷차축 3.7 cm), 2.5 m/s · 지도 변환(0.25 m 간격)은 20° 에서 3.9°(6.8 cm).
       고칠 방법 : 한 걸음의 현 방향 = (옛 헤딩 + 새 헤딩)/2 로 |F − R| = d 를 3번 되풀이해 푼다 → 20° 에서 0.19°(0.3 cm).
       white1 주행 헤딩 · white2 '전방만' · 두 패키지 경로 변환(`antenna_path_to_rear`)이 함께 바뀐다(white1 · white2 pose.py 는 같은 사본).
-      ★비교 시험이 끝난 뒤 고친다(사용자 결정 2026-11-30)★. 덧붙여 서 있는 동안 추정 뒷차축이 아주 조금씩 떠돈다(흰 잡음 1.5 cm 시뮬레이션 :
-      10 · 100 · 600 s 에 옆 2 · 6 · 28 mm = 헤딩 0.1 · 0.35 · 1.6°, 중앙값) — 머리말의 '쌓이지 않는다' 도 함께 고친다. 다시 달리면 d 마다 1/e 로 준다.
+      ~~비교 시험이 끝난 뒤 고친다(사용자 결정 2026-11-30)~~ → ★2026-12-02 고쳤다(사용자 지시 — 현 방향 보정, 3번 되풀이)★. 덧붙여 서 있는 동안
+      추정 뒷차축이 아주 조금씩 떠돈다(흰 잡음 1.5 cm 시뮬레이션 : 10 · 100 · 600 s 에 옆 2 · 6 · 28 mm = 헤딩 0.1 · 0.35 · 1.6°, 중앙값) —
+      머리말의 '쌓이지 않는다' 를 '거의 쌓이지 않는다' 로 고쳤다. 다시 달리면 d 마다 1/e 로 준다.
+      ★12-02 실측 대조★ (ssss2222 듀얼 D1 ~ D3 의 전방 궤적을 다시 돌려 두 안테나 헤딩과 견줌, DRIVE_RUN · 0.55 m/s 넘게) :
+      옛 계산 · d 1.0 = 늦음 183 ms · 평균 |오차| 3.0° (급선회 3.8 ~ 4.5° 늦음) → 현 방향 보정 · d 0.73 = 늦음 −8 ms · 평균 1.07°.
+      ★새 계산으로 실차 white1 주행은 아직★ — 11-26 · 11-30 white1 기록과는 헤딩 방식이 달라 그대로 견줄 수 없다.
 - [ ] white2 : 듀얼 헤딩 잡음, 한쪽 Float · 오고정에서의 실제 거동, `base_tol_m`(0.2) — ★Float 도 듀얼로 쓰니(11-30) Float 때 간격 · 헤딩이 실제로 어떤지★.
       두 안테나가 차체 중심선 위에 있는지(옆으로 비켜 있으면 듀얼 헤딩에 고정 오차 — 직선에서 ego_heading_deg 와 gps_course_deg 를 견준다).
       참고 : 11-26 white1 기록에서 전방 1 대의 Float 는 주행 중 2.8 %(Float 때도 hAcc 1.5 ~ 2.4 cm).
@@ -404,6 +422,13 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
   조이스틱 창도 띄우지 않는다★(휴대폰만 — 창의 휴대폰 표시 코드는 지움). ★핫스팟은 반드시 USB 외장 무선랜(외장 안테나)으로만★ —
   내장 Wi-Fi 는 건드리지 않는다(시험도). ufw 허용은 외장 무선랜으로 옮기고 내장 무선의 옛 규칙은 지운다.
   휴대폰 앱 조이스틱 모드(휴대폰 + 조이스틱 아두이노 OTG)도 Wi-Fi 로 PC 를 조종하게 — 앱은 yskim PC 에서 고치고 APK 다시 빌드(그쪽 세션).
+- 2026-12-02 : ★외장 무선랜이 없으면 white1 · white2 의 핫스팟을 켜지 않는다 — 기다리다가 외장 무선랜이 꽂혀 잡히는 순간 그것으로 만든다★.
+  ★느린 주행 런치 인자 `max_pulse`(속도 상한 [펄스])와 bashrc `w1_slow` · `w2_slow`(= `max_pulse:=20`)★ — 상한은 bashrc 의 숫자를 고치거나
+  인자를 손으로 줘서 바꾼다. ★`antenna_base_m` 을 white1 · white2 모두 휠베이스와 같게 0.73★(white2 는 기본값만 — 후방 안테나를 뒷차축 위로).
+  ★white1 헤딩 버그(FrontTracker 가 선회 중 늦음 — ② 가운데 점이 아무 일도 안 함)를 지금 고친다★(11-30 '비교 시험 뒤' 결정을 바꿈 — 현 방향 보정).
+  ★출발 : RTK Float 여도 hAcc 0.20 m 이내면 출발한다★(그 전 Fixed 만) — 0.20 은 driving.py 상단 변수 `START_FLOAT_MAX_HACC_M` 으로 고칠 수 있게.
+  white2 도 같은 규칙(둘 다)으로 했다(비교 시험 조건을 맞추려고 — 에이전트 판단, 사용자 말은 '현재 로직은 Fixed 일 때만 출발'). 11-11 의
+  'Fixed 에서만 출발 · white2 는 Fixed 에서만 헤딩 · 안테나 간격 1.0 m' 는 이것으로 바뀌었다. 커밋 안 된 핫스팟 2.4 GHz 먼저 · `tool/howtoheading.txt` 도 함께 올린다.
 
 ## A7. 관련 저장소 · 세션
 

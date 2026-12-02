@@ -39,7 +39,7 @@ hud.py ― 센서 상태 화면(HUD) [broon]  (2026-11-26 사용자 지정 — w
   /gps_pvt (Float64MultiArray — gpsdev 의 10칸 규약) · /gps_status (String) · /cmd_vel (Int32MultiArray) ·
   /enc_pot (Float64MultiArray 4칸) · /estop (Int32, 래치) · /joy318 (Int32) · /arduino_status (String)
   듀얼 판만 : /gps_pvt_rear (10칸) · /gps_dual (14칸 — [13] 간격) · /ego_state ([2] 헤딩 · [6] 자세 방식)
-파라미터 : dual (기본 false) · antenna_base_m (1.0) · base_tol_m (0.2) — 간격 색 기준(white2 런치가 driving 과 같은 값을 넘긴다)
+파라미터 : dual (기본 false) · antenna_base_m (0.73 — 2026-12-02 휠베이스와 같게) · base_tol_m (0.2) — 간격 색 기준(white2 런치가 driving 과 같은 값을 넘긴다)
 
 창 크기는 처음 배치로 고정한다 — 글자 길이가 바뀌어도 창이 늘었다 줄었다 하지 않게(joy 창과 같다, 2026-11-23 사용자 지적).
 화면(DISPLAY)이 없으면 경고만 하고 끝난다.
@@ -313,7 +313,7 @@ class HudNode(Node):
     def __init__(self):
         super().__init__('hud')
         self.declare_parameter('dual', False)
-        self.declare_parameter('antenna_base_m', 1.0)
+        self.declare_parameter('antenna_base_m', 0.73)
         self.declare_parameter('base_tol_m', 0.2)
         self.dual = bool(self.get_parameter('dual').value)
         self.base_m = float(self.get_parameter('antenna_base_m').value)

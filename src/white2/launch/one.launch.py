@@ -5,6 +5,7 @@ one.launch.py ― white2 통합 런치 (듀얼 GPS · 전방 + 후방 안테나 
 ════════════════════════════════════════════════════════════════════════════════
     ros2 launch white2 one.launch.py                         (★Wi-Fi 모드★ — 외장 USB 무선랜 핫스팟 · 휴대폰 조종, 기본)
     ros2 launch white2 one.launch.py use_hotspot:=false      (Wi-Fi 비활성화 모드 — 실물 조이스틱 + 조이스틱 창)
+    ros2 launch white2 one.launch.py max_pulse:=20           (느린 주행 — 자율주행 속도 상한 20 펄스. 다른 인자와 함께 써도 된다)
     ros2 run white2 prompt               ← ★별 터미널★ 에서 (메뉴는 표준입력이 필요하다)
     ros2 run broon check --dual          ← 띄우기 전에 장치 연결 점검 (전방 · 후방 GPS · 구동 아두이노 · 조이스틱)
     ros2 run broon gps_setting           ← 전방 · 후방에 어느 GPS(칩 ID)를 달았는지 설정 (GUI)
@@ -17,6 +18,7 @@ one.launch.py ― white2 통합 런치 (듀얼 GPS · 전방 + 후방 안테나 
                     (Wi-Fi 모드에서는 구동 우노만 찾고 조이스틱 보드는 쓰지 않는다)
     broon/joy       ★Wi-Fi 모드(use_hotspot, 기본 true)★ : 띄우는 즉시 외장 USB 무선랜에 핫스팟 → 휴대폰 broon 앱(터치 ·
                     조이스틱 모드)만 /cmd_vel · /joy318. 실물 조이스틱 · 조이스틱 창은 쓰지 않는다. 내장 Wi-Fi(인터넷)는 그대로.
+                    ★외장 무선랜이 없으면 핫스팟을 켜지 않고 기다리다가, 꽂혀 잡히는 순간 그것으로 만든다★ (2026-12-02)
                     use_hotspot:=false : 실물 조이스틱 → /cmd_vel (SWA ON 일 때만) · /joy318 + 창 (use_joy_gui:=false 면 창 없이)
     broon/hud       센서 상태 화면 ★듀얼 판(dual:=true)★ — 전방 · 후방 RTK 상태 · 안테나 간격 · 자세 방식 · 주행 · 조향
                     (use_hud:=false 로 끈다)
@@ -34,7 +36,7 @@ IMU · 카메라 · 라이다는 쓰지 않는다. 단일 GPS 는 white1. (옛 w
   자율주행은 SWA OFF 에서만 출발하고, 주행 중 SWA 를 ON 으로 바꾸면 driving 이 멈춘다.
 
 처음 한 번 `sudo usermod -aG dialout $USER` 후 다시 로그인해야 /dev/ttyACM* 를 연다.
-NTRIP 은 PC 인터넷으로 받는다 — 망이 없으면 ntrip:=false (그러면 RTK Fixed 가 안 되므로 출발이 거절된다).
+NTRIP 은 PC 인터넷으로 받는다 — 망이 없으면 ntrip:=false (그러면 RTK Fixed · Float 가 안 되므로 출발이 거절된다).
 """
 
 from launch import LaunchDescription
@@ -53,13 +55,16 @@ ARGS = [
     ('data_dir', '', str, '경로 CSV 폴더. 비우면 <ws>/src/white2/gps_data (prompt 의 GUI 는 다른 폴더도 고른다)'),
     ('cruise_pulse', '75', int, '순항 상한 [펄스] (우노 상한 92)'),
     ('min_pulse', '50', int, '주행 중 최저(코너) 속도 [펄스]'),
+    ('max_pulse', '0', int, '속도 상한 [펄스] — 0 = 따로 없음. 주면(예 20) 순항 · 최저를 모두 이 밑으로 (느린 주행)'),
     ('pulse_per_mps', '45.0', float, '1 m/s = 몇 펄스 ★white1 과 같게 — 11-26 기록 실측 ≈ 36.5, 비교 뒤 함께 고친다★'),
     ('steer_trim_deg', '0.0', float, '직진 트림 [도, + 좌] (black 은 −1.5 — 새 조향은 중립에서 시작)'),
     ('steer_gain_l', '1.0', float, '좌회전 실효게인 (black 0.85)'),
     ('steer_gain_r', '1.0', float, '우회전 실효게인 (black 0.82)'),
-    ('run_min_quality', '3', int, '주행 중 한쪽이라도 이 품질 이상이어야 한다 — 3 = Float(기본), 4 = Fixed. 출발은 언제나 둘 다 Fixed'),
+    ('run_min_quality', '3', int, '주행 중 한쪽이라도 이 품질 이상이어야 한다 — 3 = Float(기본), 4 = Fixed. '
+                                  '출발은 둘 다 Fixed, 또는 Float 이면서 hAcc ≤ 0.20 m (driving 의 START_FLOAT_MAX_HACC_M)'),
     ('dual_min_quality', '3', int, '둘 다 이 품질 이상이면 듀얼 헤딩 — 3 = Float 도(기본), 4 = 둘 다 Fixed 일 때만'),
-    ('antenna_base_m', '1.0', float, '전방 ↔ 후방 안테나 간격 [m] ★출발 때 알려 주는 실측 평균으로 맞출 것★'),
+    ('antenna_base_m', '0.73', float, '전방 ↔ 후방 안테나 간격 [m] (2026-12-02 휠베이스와 같게 — 후방 안테나는 뒷차축 위. '
+                                      '출발 때 알려 주는 실측 평균으로 확인할 것)'),
     ('base_tol_m', '0.2', float, '두 GPS 거리가 간격에서 이만큼 넘게 벗어나면 한쪽 오고정으로 본다 [m]'),
     ('rear_antenna_offset_m', '0.0', float, '후방 안테나가 뒷차축보다 앞에 있는 거리 [m] (0 = 바로 위)'),
     ('wp_reach_m', '0.9', float, '도착 허용반경 [m]'),
@@ -101,7 +106,7 @@ def generate_launch_description():
                condition=IfCondition(LaunchConfiguration('use_hud')))
     driving = Node(
         package=PKG, executable='driving', name='driving_node', output='screen', additional_env=NODE_ENV,
-        parameters=[{n: p(n) for n in ('data_dir', 'cruise_pulse', 'min_pulse', 'pulse_per_mps',
+        parameters=[{n: p(n) for n in ('data_dir', 'cruise_pulse', 'min_pulse', 'max_pulse', 'pulse_per_mps',
                                        'steer_trim_deg', 'steer_gain_l', 'steer_gain_r', 'run_min_quality',
                                        'dual_min_quality', 'antenna_base_m', 'base_tol_m', 'rear_antenna_offset_m',
                                        'wp_reach_m', 'cte_deviation_m')}],

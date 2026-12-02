@@ -29,7 +29,8 @@ arduino 노드가 없으면 기다리기만 한다(화면에 '포트 기다리�
 
 휴대폰 무선 조종 — Wi-Fi 모드 (2026-11-23 사용자 지정 — 정본 broon/wireless.py 머리말)
   · ★joy 가 켜지는 즉시 외장 USB 무선랜에 Wi-Fi 핫스팟(wireless.AP_SSID, WPA2)을 만들고, joy 가 끝나면 내린다★.
-    ★내장 Wi-Fi(인터넷)는 건드리지 않는다★ — 외장 무선랜이 없으면 만들지 않고 RETRY_S 마다 다시 본다. 도중에 내려가면 다시 만든다.
+    ★내장 Wi-Fi(인터넷)는 건드리지 않는다★ — ★외장 무선랜이 없으면 켜지 않고 기다리다가 꽂혀 잡히는 순간 그것으로 만든다★
+    (2026-12-02 — wireless.EXT_POLL_S 마다 sysfs 로만 본다, 그 전에는 RETRY_S 30 s 마다). 도중에 내려가거나 빠지면 다시 만든다.
     root 가 필요해 도우미 broon-ap 를 sudo -n 으로 부른다 — ★처음 한 번★ sudo bash ~/hl_ws/src/broon/hotspot/setup_hotspot.sh
   · 휴대폰 broon 앱(터치 · 조이스틱 모드)이 그 Wi-Fi 에 붙어 10.42.0.1:47318 로 UDP "BRN1,seq,on,pulse,steer" 를 25 Hz 로 보낸다.
   · 휴대폰 ON = SWA ON 과 똑같다 — 같은 발행 규칙(0 이 아니면 내고, 0 이면 마무리 뒤 조용) · /joy318.
@@ -219,8 +220,9 @@ class JoyNode(Node):
             self.hotspot.request_up(time.monotonic())
             self.udp.start()
             self.get_logger().info(
-                f"📶 Wi-Fi 모드 — 외장 USB 무선랜에 핫스팟 {wireless.AP_SSID} 을 만든다 (joy 가 끝나면 내린다 · 내장 Wi-Fi 는 "
-                f"그대로) → 휴대폰 UDP {wireless.AP_IP}:{wireless.UDP_PORT}. 실물 조이스틱 · 창은 쓰지 않는다")
+                f"📶 Wi-Fi 모드 — 외장 USB 무선랜에 핫스팟 {wireless.AP_SSID} 을 만든다 (없으면 기다렸다가 꽂히는 즉시 · "
+                f"joy 가 끝나면 내린다 · 내장 Wi-Fi 는 그대로) → 휴대폰 UDP {wireless.AP_IP}:{wireless.UDP_PORT}. "
+                f"실물 조이스틱 · 창은 쓰지 않는다")
         else:
             self.create_subscription(String, JOY_PORT_TOPIC, self.cb_port, latched)
             threading.Thread(target=self.serial_worker, daemon=True).start()
@@ -444,7 +446,8 @@ class JoyNode(Node):
         hs = self.hotspot
         if hs is None:
             return
-        # 켜져 있거나 만드는 중이면 아무것도 안 한다. 실패했거나(RETRY_S 뒤) 도중에 내려갔으면 다시 만든다
+        # 켜져 있거나 만드는 중이면 아무것도 안 한다. 외장 무선랜이 없으면 기다리다가(EXT_POLL_S 마다 sysfs) 잡히는 즉시,
+        # 실패했으면 RETRY_S 뒤, 도중에 내려갔으면 곧바로 다시 만든다
         if hs.request_up(now):
             self.get_logger().info(f"📶 핫스팟을 다시 만든다 ({wireless.AP_SSID})")
         hs.maybe_check(now)

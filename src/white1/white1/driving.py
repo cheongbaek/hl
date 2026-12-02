@@ -20,9 +20,11 @@ white 대비 달라진 것
   · ★속도는 GPS 지면속도로 본다★ (우노가 /enc_pot 으로 실측 펄스를 주지만 아직 쓰지 않는다 — 펄스 환산값이 미검증).
     전방 안테나의 속도라 선회 중에는 뒷차축보다 조금 크다(조향 20° 에서 6 %).
     지연 예측의 요레이트는 직전 조향 명령으로 추정한다(black 의 'IMU 두절' 경로).
-  · ★출발은 RTK Fixed 에서만, 그 뒤로는 Float 여도 계속 간다★ (사용자 지정 2026-11-11).
-    Fixed 가 아니면 출발을 거절한다. 주행 중 Float 미만(단독 · DGNSS)이나 두절이 GPS_LOST_S 이어지면
-    서서 기다렸다가 Float 이상이 GPS_RESUME_S 이어지면 그 자리에서 재개한다. 헤딩을 잡는 직진 구간은 Fixed 만 쓴다.
+  · ★출발은 '출발 등급' 에서만, 그 뒤로는 Float 여도 계속 간다★ (사용자 지정 2026-11-11, 출발 등급 2026-12-02).
+    출발 등급 = RTK Fixed, 또는 RTK Float 이면서 hAcc ≤ START_FLOAT_MAX_HACC_M(0.20 m) — 아니면 출발을 거절한다
+    (그 전에는 Fixed 만). 주행 중 Float 미만(단독 · DGNSS)이나 두절이 GPS_LOST_S 이어지면
+    서서 기다렸다가 Float 이상이 GPS_RESUME_S 이어지면 그 자리에서 재개한다. 헤딩을 잡는 직진 구간은 출발 등급 점만 쓴다
+    (Float 의 큰 hAcc 는 헤딩 추정 오차 σ 의 하한이 되어 그만큼 더 굴러야 확정된다 — 0.20 m 면 약 3.8 m).
     ⚠️ Float 는 실제 오차가 0.6~2.7 m 일 수 있다(AGENTS.md GPS 시험) — 위치가 튀면 헤딩도 흔들린다.
        한 번에 돌 수 있는 양만 막아 두었다(pose.turn_limit_deg). 경로에서 2 m 벗어나면 선다.
   · ★명령은 우노 규약 그대로 — 펄스 · 도 정수★ (2026-11-19 사용자 지정, tool/arduino_code/broon_1119.ino)
@@ -30,6 +32,7 @@ white 대비 달라진 것
     broon/arduino 가 받아 우노로 그대로 보낸다. 안에서는 black 제어 그대로 m/s · 도(+ 좌)로 계산하고 send() 에서 바꾼다.
     펄스 = m/s × pulse_per_mps (★추정 45 — 미검증★, 92 펄스 ≈ 2 m/s 로 어림. record 의 GPS 속도 · 실측 펄스로 맞출 것).
     속도 인자도 펄스 : cruise_pulse 75 · min_pulse 50 · heading_pulse 50 (옛 6 · 4 · 4 km/h 를 45 로 바꾼 값).
+    ★max_pulse★ (2026-12-02) = 속도 상한 — 주면(예 20) 셋을 모두 그 밑으로 누른다. 0(기본) = 따로 없음.
   · ★조향 보정은 중립★ (2026-11-19 사용자 지정) — 트림 0 · 좌우 게인 1.0 · 상한 21°. 새 조향(MD20A + 가변저항 PID)이라
     black 의 실측 트림(−1.5°) · 게인(0.85 / 0.82)은 근거가 없다. 런치 인자 steer_trim_deg · steer_gain_l · steer_gain_r 로 맞춘다.
   · ★조이스틱 개입★ — /joy318 (Int32 1, 조이스틱 SWA 가 ON 인 동안 broon/joy 가 낸다)을 들으면 자율주행을 멈추고
@@ -49,11 +52,11 @@ white 대비 달라진 것
 
 상태기계 (white 와 같다)
       IDLE ──(MAP_START)──▶ MAP ──(MAP_STOP)──▶ IDLE
-      IDLE ──(경로 + DRIVE_START, ★Fixed 일 때만★)──▶ DRIVE_HEADING ──(헤딩 확정)──▶ DRIVE_RUN
+      IDLE ──(경로 + DRIVE_START, ★출발 등급일 때만★)──▶ DRIVE_HEADING ──(헤딩 확정)──▶ DRIVE_RUN
                                   DRIVE_DONE ◀──(도착 · 이탈 · STOP · 헤딩 실패)   ※ 순환 경로는 도착 없음
                                    속도 0, 조향 0 → GPS 속도가 2 s 동안 0 이면 IDLE (prompt 메뉴 복귀)
 
-⚠️ 실차 미검증 — 가상 차량 시뮬레이션으로만 확인했다. 실측해서 넣을 값 : antenna_base_m(뒷차축 → 안테나),
+⚠️ 실차 미검증 — 가상 차량 시뮬레이션으로만 확인했다. 실측해서 넣을 값 : antenna_base_m(뒷차축 → 안테나 — 2026-12-02 0.73),
    WHEELBASE_M 0.73(레거시 코드 값), pulse_per_mps(펄스 ↔ m/s), 조향 눈금(가변저항 ±21° 가 실제 바퀴각인지) · 트림.
 """
 
@@ -83,8 +86,11 @@ PULSE_PER_MPS = 45.0         # ★1 m/s = 몇 펄스★ (추정 — 92 펄스 �
 CRUISE_PULSE = 75            # ★순항 상한 [펄스]★ (≈ 1.67 m/s = 옛 6 km/h)
 MIN_PULSE = 50               # 주행 중 최저 속도 [펄스] (≈ 1.11 m/s = 옛 4 km/h)
 HEADING_PULSE = 50           # 헤딩 초기화 직진 속도 [펄스]
+MAX_PULSE = 0                # ★속도 상한 [펄스]★ — 0 = 따로 없음(우노 상한 92). 주면 순항 · 최저 · 헤딩 직진을 모두 이 밑으로
+                             #   (2026-12-02 사용자 지정 — 런치 인자 max_pulse, 느린 주행 축약어가 :=20 으로 준다)
 JOY_ON_GAP_S = 0.5           # /joy318 을 이만큼 안에 들었으면 '조이스틱 ON' (joy 가 0.1 s 마다 낸다)
-ANTENNA_BASE_M = 1.0         # ★뒷차축 → 전방 안테나 거리★ (사용자 지정 2026-11-11 — 실측해서 런치 인자로 고칠 것)
+ANTENNA_BASE_M = 0.73        # ★뒷차축 → 전방 안테나 거리★ (2026-12-02 사용자 지정 — 휠베이스와 같게. 그 전 1.0.
+                             #   ssss2222 듀얼 기록 대조로 헤딩 늦음이 0 이 되는 값이 0.72 ~ 0.76 m 였다)
 HEADING_RAMP_S = 1.0         # 헤딩 초기화 출발 램프
 SAFE_STOP_SPEED = 0.08       # 정지로 간주하는 미세속도 (black)
 GPS_STOP_SPEED = 0.12        # [m/s] GPS 지면속도가 이 밑이면 '섰다' (정지 잡음 0.01~0.06 m/s)
@@ -223,7 +229,9 @@ LOOP_GAP_WARN_M = 1.0        # 끝 → 처음 이음매가 이보다 길고 평�
 MOD_SEP, MOD_RETURN = ';', 'return'
 
 # ── GPS 품질 · 일시정지 ──
-RUN_MIN_QUALITY = Q_FLOAT    # ★주행 중★ 이 품질 이상이면 계속 간다 (출발 · 헤딩 초기화는 언제나 Fixed)
+RUN_MIN_QUALITY = Q_FLOAT    # ★주행 중★ 이 품질 이상이면 계속 간다 (출발 · 헤딩 초기화는 아래 출발 등급)
+START_FLOAT_MAX_HACC_M = 0.20   # ★출발 등급★ = RTK Fixed, 또는 RTK Float 이면서 hAcc 가 이 값 [m] 이하
+                                #   (2026-12-02 사용자 지정 — 그 전에는 Fixed 만). 출발 · 헤딩을 잡는 직진 구간에 쓴다
 GPS_LOST_S = 0.4             # 품질 미달 · 두절이 이만큼 이어지면 선다
 GPS_RESUME_S = 2.0           # 다시 좋아진 채 이만큼 이어지면 재개
 GPS_STALE_S = 0.6            # fix 가 이만큼 안 오면 두절
@@ -247,6 +255,14 @@ def wrap180(deg):
 
 def wrap_pi(a):
     return (a + math.pi) % (2.0 * math.pi) - math.pi
+
+
+def start_grade(q, hacc):
+    """출발 등급인가 — RTK Fixed, 또는 Float 이면서 hAcc ≤ START_FLOAT_MAX_HACC_M (2026-12-02 사용자 지정)."""
+    return q >= Q_FIXED or (q == Q_FLOAT and math.isfinite(hacc) and hacc <= START_FLOAT_MAX_HACC_M)
+
+
+START_GRADE_TEXT = f"RTK Fixed, 또는 Float 이면서 hAcc ≤ {START_FLOAT_MAX_HACC_M:.2f} m"
 
 
 def latlon_to_xy(lat, lon, lat0, lon0):
@@ -407,6 +423,7 @@ class DrivingNode(Node):
         self.declare_parameter('cruise_pulse', CRUISE_PULSE)
         self.declare_parameter('min_pulse', MIN_PULSE)
         self.declare_parameter('heading_pulse', HEADING_PULSE)
+        self.declare_parameter('max_pulse', MAX_PULSE)               # 0 = 상한 없음, 20 = 느린 주행
         self.declare_parameter('pulse_per_mps', PULSE_PER_MPS)
         self.declare_parameter('steer_trim_deg', STEER_TRIM_DEG)
         self.declare_parameter('steer_gain_l', STEER_PLANT_GAIN_L)
@@ -417,10 +434,12 @@ class DrivingNode(Node):
         self.declare_parameter('cte_deviation_m', CTE_DEVIATION_M)
         self.data_dir = paths.data_dir(str(self.get_parameter('data_dir').value))
         self.ppm = max(1.0, float(self.get_parameter('pulse_per_mps').value))
-        self.cruise_pulse = max(1, min(PULSE_MAX, int(self.get_parameter('cruise_pulse').value)))
+        mp = int(self.get_parameter('max_pulse').value)
+        self.pulse_cap = PULSE_MAX if mp <= 0 else max(1, min(PULSE_MAX, mp))   # 속도 상한 — 순항 · 최저 · 헤딩 직진 모두
+        self.cruise_pulse = max(1, min(self.pulse_cap, int(self.get_parameter('cruise_pulse').value)))
         self.max_speed = self.cruise_pulse / self.ppm
         self.min_speed = min(max(0, int(self.get_parameter('min_pulse').value)) / self.ppm, self.max_speed)
-        self.heading_speed = min(PULSE_MAX, max(1, int(self.get_parameter('heading_pulse').value))) / self.ppm
+        self.heading_speed = min(self.pulse_cap, max(1, int(self.get_parameter('heading_pulse').value))) / self.ppm
         self.steer_trim = float(self.get_parameter('steer_trim_deg').value)
         self.steer_gain_l = max(0.5, float(self.get_parameter('steer_gain_l').value))
         self.steer_gain_r = max(0.5, float(self.get_parameter('steer_gain_r').value))
@@ -457,7 +476,7 @@ class DrivingNode(Node):
         self.gps_speed_t = 0.0
         self.speed_ms = 0.0           # 제어용 속도 (GPS 지면속도 저역통과)
         self._v_at_pos = 0.0          # 마지막으로 위치에 반영한 fix 때의 속도
-        self.fix_ok = False           # 지금 RTK Fixed 인가
+        self.start_ok = False         # 지금 출발 등급인가 (Fixed, 또는 Float · hAcc ≤ START_FLOAT_MAX_HACC_M)
         self.jump_recover = 0
         self.head_est = HeadingEstimator()
         self.head_odo = 0.0
@@ -494,11 +513,13 @@ class DrivingNode(Node):
         self.pub_dir.publish(String(data=self.data_dir))
 
         self.get_logger().info(
-            f"🚀 driving [white1 — 단일 GPS(전방 안테나), IMU 없음] 순항 {self.cruise_pulse} 펄스 · "
+            "🚀 driving [white1 — 단일 GPS(전방 안테나), IMU 없음] "
+            + (f"★속도 상한 {self.pulse_cap} 펄스(max_pulse)★ · " if self.pulse_cap < PULSE_MAX else "")
+            + f"순항 {self.cruise_pulse} 펄스 · "
             f"최저 {self.min_speed * self.ppm:.0f} · 헤딩 직진 {self.heading_speed * self.ppm:.0f} 펄스 "
             f"(1 m/s = {self.ppm:g} 펄스, 추정) · 조향 트림 {self.steer_trim:+.1f}° 게인 좌 {self.steer_gain_l:g} "
             f"우 {self.steer_gain_r:g} · "
-            f"출발은 RTK Fixed 에서만, 주행 중 {Q_LABEL[self.run_min_q]} 이상이면 계속 · "
+            f"출발은 {START_GRADE_TEXT}, 주행 중 {Q_LABEL[self.run_min_q]} 이상이면 계속 · "
             f"안테나 = 뒷차축 앞 {self.ant_base:.2f} m · 도착 {self.wp_reach} m · 이탈 {self.cte_dev} m | "
             f"경로 폴더 {self.data_dir}")
 
@@ -557,7 +578,7 @@ class DrivingNode(Node):
         now = time.time()
         self.fix_time = now
         self.gps_q, self.gps_hacc = q, float(d[3])
-        self.fix_ok = q >= Q_FIXED
+        self.start_ok = start_grade(q, self.gps_hacc)
         if math.isfinite(d[4]):
             self._on_speed(float(d[4]), now)
         self._log_quality(q)
@@ -572,8 +593,8 @@ class DrivingNode(Node):
             self.jump_recover = 4
             self.event(f"📍 위치 점프 {math.hypot(fx - self.fx, fy - self.fy):.2f}m → WP 재동기화")
         self.fx, self.fy, self.pos_time = fx, fy, now
-        if self.state == S_DRIVE_HEADING and self.heading is None and self.fix_ok:
-            self.head_est.add(fx, fy)     # 헤딩을 잡는 직진 구간은 Fixed 점만
+        if self.state == S_DRIVE_HEADING and self.heading is None and self.start_ok:
+            self.head_est.add(fx, fy)     # 헤딩을 잡는 직진 구간은 출발 등급 점만 (start_grade)
         if self.tracker.ready:
             # 한 번에 돌 수 있는 양을 막는다(위치 튐 방어). 좌표가 끊겼다 돌아온 첫 점은 끊기기 전 속도로 본다 —
             # 그동안(서면서) 돈 만큼은 받아들여야 헤딩이 곧바로 맞는다
@@ -702,8 +723,9 @@ class DrivingNode(Node):
             return "조이스틱 SWA 가 ON 이다 — 조이스틱이 차를 쥔다. SWA 를 눌러 OFF 로 한 뒤 출발"
         if now - self.fix_time > GPS_TIMEOUT_S:
             return "GPS 위치가 안 들어온다 (broon/gps 노드 · 전방 GPS 확인)"
-        if self.gps_q < Q_FIXED or self.lat0 is None:
-            return f"RTK Fixed 가 아니다 (지금 {Q_LABEL.get(self.gps_q, '?')}) — 출발은 Fixed 에서만 한다"
+        if not self.start_ok or self.lat0 is None:
+            return (f"GPS 가 출발 등급이 아니다 (지금 {Q_LABEL.get(self.gps_q, '?')} hAcc {self.gps_hacc:.3f} m) — "
+                    f"출발은 {START_GRADE_TEXT} 일 때만 한다")
         return ""
 
     def select_route(self, name):
@@ -856,11 +878,13 @@ class DrivingNode(Node):
     def _hold(self, now):
         """GPS 품질이 모자라면 선다 → 이번 틱을 여기서 끝냈으면 True.
 
-        헤딩을 잡는 직진 구간은 Fixed, 그 밖(경로추종)은 run_min_quality(기본 Float) 이상이어야 한다.
+        헤딩을 잡는 직진 구간은 출발 등급(Fixed · Float hAcc ≤ START_FLOAT_MAX_HACC_M), 그 밖(경로추종)은
+        run_min_quality(기본 Float) 이상이어야 한다.
         white 의 RTK 대기와 같은 틀이다 — 경로 · 헤딩은 그대로 두고 서서 기다렸다 그 자리에서 재개한다."""
-        need = Q_FIXED if (self.state == S_DRIVE_HEADING and self.heading is None) else self.run_min_q
+        head_init = self.state == S_DRIVE_HEADING and self.heading is None
+        need_text = START_GRADE_TEXT if head_init else f"{Q_LABEL[self.run_min_q]} 이상"
         lost = now - self.fix_time > GPS_STALE_S
-        good = (not lost) and self.gps_q >= need
+        good = (not lost) and (self.start_ok if head_init else self.gps_q >= self.run_min_q)
         if not self._gps_wait:
             if good:
                 self._gps_bad_t = 0.0
@@ -873,7 +897,7 @@ class DrivingNode(Node):
             self._gps_good_t = 0.0
             what = f"fix {now - self.fix_time:.1f}s 없음" if lost else \
                 f"{Q_LABEL.get(self.gps_q, '?')} hAcc {self.gps_hacc:.2f}m"
-            self.event(f"🛰️ GPS 품질 부족({what} — {Q_LABEL[need]} 이상이어야 한다) — 서서 기다린다 "
+            self.event(f"🛰️ GPS 품질 부족({what} — {need_text} 이어야 한다) — 서서 기다린다 "
                        f"(경로 · 헤딩 유지, {GPS_RESUME_S:.0f}s 이어지면 그 자리에서 재개)")
         self.send(0.0, self.prev_steer if self.state == S_DRIVE_RUN else 0.0)
         if good:
@@ -928,11 +952,11 @@ class DrivingNode(Node):
         self.send(v_cmd, 0.0)
         self.head_odo += abs(self.current_speed(now)) / CONTROL_HZ
 
-        if not self.fix_ok:
-            self.throttle_event(f"⚠️ 헤딩 표본이 쌓이지 않는다 — GPS {Q_LABEL.get(self.gps_q, '?')}",
-                                key='headq')
+        if not self.start_ok:
+            self.throttle_event(f"⚠️ 헤딩 표본이 쌓이지 않는다 — GPS {Q_LABEL.get(self.gps_q, '?')} "
+                                f"hAcc {self.gps_hacc:.3f} m ({START_GRADE_TEXT} 이어야 한다)", key='headq')
         sol = None
-        if self.fix_ok:
+        if self.start_ok:
             floor = HEAD_SIGMA_FLOOR
             if math.isfinite(self.gps_hacc):
                 floor = max(floor, self.gps_hacc)
