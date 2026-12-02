@@ -228,9 +228,10 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
   · Wi-Fi 비활성화 모드(`use_hotspot:=false` — `w1_off` · `w2_off`) : 실물 조이스틱 + 창만. 핫스팟 · UDP 없음, 지난번에 남은 핫스팟은 내린다.
   · ★핫스팟은 USB 외장 무선랜(외장 안테나)에만★ — 도우미 `src/broon/hotspot/broon-ap` 가 sysfs 경로가 USB 인 무선 장치만 고른다
     (지금 RTL8822BU `wlx1cbfce563fe2`, rtw_8822bu). ★내장 Wi-Fi(Intel AX211 `wlo1` — 이 PC 의 인터넷 · 원격 E-STOP)는 고르지 않는다★ —
-    외장 무선랜이 없으면 만들지 않고 30 s 마다 다시 본다. 대역 5 GHz 36 → 149 → 2.4 GHz 6, 그 랜카드가 AP 를 못 띄우는 채널(iw 의
+    외장 무선랜이 없으면 만들지 않고 30 s 마다 다시 본다. 대역 ★2.4 GHz 6 먼저★ → 5 GHz 36 → 149, 그 랜카드가 AP 를 못 띄우는 채널(iw 의
     no IR · disabled · radar)은 건너뛴다(곧바로 켜지게). 국가 설정이 00 이라 외장 랜카드의 5 GHz 는 주변 AP 신호를 본 뒤에만 열려
-    ★때에 따라 다르다★ — 2026-12-01 실측은 36 · 149 를 건너뛰고 2.4 GHz 6ch 로 1.2 s 만에 켜졌다(휴대폰 접속엔 문제없음).
+    ★때에 따라 다르다★. ★2026-12-01 실측 : 5 GHz 36ch AP 는 떴지만 휴대폰(S25 Ultra)이 48 s 동안 못 붙었고, 2.4 GHz 6ch 에는 곧바로
+    붙어 DHCP 10.42.0.228 을 받았다 → 2.4 GHz 를 먼저 쓴다★ (그 전 순서 5 GHz 먼저는 내장 Intel 칩 시절 것).
     NetworkManager AP · 공유 10.42.0.1/24. (2026-11-23 ~ 11-30 은 내장칩을 핫스팟 전용으로 써서 켜진 동안 Wi-Fi 인터넷이 끊겼다.
     같은 AX211 에 가상 AP 를 더 만드는 처음 설계는 managed 1 개 제한(EBUSY)으로 실패했다.)
   · root 가 필요해 도우미를 `sudo -n` 으로 부른다 — ★처음 한 번 · 도우미를 고칠 때 · 외장 랜카드를 바꿀 때

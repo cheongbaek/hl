@@ -25,8 +25,8 @@ ROS 를 import 하지 않는다. joy 노드가 쓴다.
   만들기 · 지우기는 root 가 필요하다 → 도우미 /usr/local/sbin/broon-ap (src/broon/hotspot/broon-ap)를 `sudo -n` 으로 부른다.
   ★처음 한 번 · 도우미를 고칠 때 · 외장 랜카드를 바꿀 때 사용자가★  sudo bash ~/hl_ws/src/broon/hotspot/setup_hotspot.sh
       (iw 설치 · 도우미 설치 · sudoers 한 줄 · ufw 가 켜져 있으면 외장 무선랜의 DHCP · DNS · UDP_PORT 허용).
-  규격 : WPA2-PSK (RSN · CCMP). 대역은 도우미가 고른다 — 5 GHz 36 → 149 → 2.4 GHz 6, 그 랜카드가 AP 를 못 띄우는 채널
-  (no IR · disabled · radar)은 시도 없이 건너뛴다(곧바로 켜지게).
+  규격 : WPA2-PSK (RSN · CCMP). 대역은 도우미가 고른다 — ★2.4 GHz 6 먼저★ → 5 GHz 36 → 149 (2026-12-01 : 외장 랜카드의 5 GHz 36ch
+  AP 에는 휴대폰이 붙지 못했다 — 국가 설정 00). 그 랜카드가 AP 를 못 띄우는 채널(no IR · disabled · radar)은 건너뛴다.
   주소 : PC = AP_IP(10.42.0.1/24, NetworkManager 공유 모드) · 휴대폰은 DHCP 로 10.42.0.x. 인터넷은 나눠 주지 않는다(앱이 안 쓴다).
 
 UDP 규약 — ASCII, 데이터그램 하나 = 줄 하나 (끝 줄바꿈은 있어도 없어도 된다). PC 는 AP_IP 에만 묶는다(바깥 인터넷 쪽에서는 안 받는다).
@@ -248,6 +248,8 @@ class UdpLink:
             except socket.timeout:
                 continue
             except OSError as e:
+                if self.stop_evt.is_set():
+                    break                    # 끝내는 중 — close() 가 소켓을 닫았다
                 self.log_warn(f"휴대폰 UDP 오류 — 다시 묶는다: {e}")
                 self._close()
                 self.stop_evt.wait(1.0)

@@ -14,8 +14,10 @@
 #
 #   up <ssid> <psk>  외장 USB 무선랜에 NetworkManager 연결 CON 을 만들어 올린다 —
 #                    AP · WPA2-PSK(RSN · CCMP) · 공유 10.42.0.1/24 (DHCP 는 NetworkManager 가 띄우는 dnsmasq).
-#                    대역 후보 : 5 GHz 36 → 5 GHz 149 → 2.4 GHz 6. ★그 랜카드가 AP 를 못 띄우는 채널(iw 의 no IR ·
-#                    disabled · radar 표시)은 시도하지 않고 건너뛴다★ — 안 되는 후보마다 30 s 씩 기다리지 않게(곧바로 켜지게).
+#                    대역 후보 : ★2.4 GHz 6 → 5 GHz 36 → 5 GHz 149★ (2026-12-01 — 2.4 GHz 먼저). 외장 랜카드(RTL8822BU)의 5 GHz 는
+#                    국가 설정 00 에서 주변 AP 신호로만 잠깐 열려, 36ch AP 가 떠도 휴대폰(S25 Ultra)이 붙지 못했다
+#                    (10:58 36ch 48 s 동안 연결 0 · 10:57 6ch 는 곧바로 연결 + DHCP). ★그 랜카드가 AP 를 못 띄우는 채널(iw 의
+#                    no IR · disabled · radar 표시)은 시도하지 않고 건너뛴다★ — 안 되는 후보마다 30 s 씩 기다리지 않게(곧바로 켜지게).
 #                    성공하면 마지막 줄 "OK <band a|bg> <채널> <장치>", 실패하면 "ERR ..." 와 종료 코드 1.
 #   down             연결을 내리고 지운다. 'up' 이 아직 도는 중이면 그것부터 멈춘다
 #                    (joy 가 켜지자마자 끝나도 up 이 다음 후보로 연결을 다시 만들어 핫스팟이 남지 않게).
@@ -106,7 +108,7 @@ do_up() {
     # 무선이 통째로 꺼져 있을 때만 켠다 (켜져 있으면 손대지 않는다 — 내장 Wi-Fi 접속을 건드리지 않게)
     [ "$(nmcli radio wifi 2>/dev/null)" = enabled ] || nmcli radio wifi on >/dev/null 2>&1
 
-    for c in "a 36" "a 149" "bg 6"; do
+    for c in "bg 6" "a 36" "a 149"; do
         band=${c% *}; ch=${c#* }
         if ! ch_ok "$dev" "$ch"; then
             echo "SKIP $band ${ch}ch — $dev 가 이 채널에서 AP 를 못 띄운다(no IR · disabled · radar)"
@@ -126,7 +128,7 @@ do_up() {
         echo "TRY $band ${ch}ch 실패 — 다음 후보"
     done
     nmcli connection delete "$CON" >/dev/null 2>&1
-    die "핫스팟을 못 켰다 (외장 무선랜 $dev — 5 GHz 36 · 149, 2.4 GHz 6 모두 실패 · 건너뜀)"
+    die "핫스팟을 못 켰다 (외장 무선랜 $dev — 2.4 GHz 6, 5 GHz 36 · 149 모두 실패 · 건너뜀)"
 }
 
 do_down() {
