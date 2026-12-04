@@ -63,7 +63,7 @@ ARGS = [
     ('run_min_quality', '3', int, '주행 중 한쪽이라도 이 품질 이상이어야 한다 — 3 = Float(기본), 4 = Fixed. '
                                   '출발은 둘 다 Fixed, 또는 Float 이면서 hAcc ≤ 0.20 m (driving 의 START_FLOAT_MAX_HACC_M)'),
     ('dual_min_quality', '3', int, '둘 다 이 품질 이상이면 듀얼 헤딩 — 3 = Float 도(기본), 4 = 둘 다 Fixed 일 때만'),
-    ('antenna_base_m', '0.73', float, '전방 ↔ 후방 안테나 간격 [m] (2026-12-02 휠베이스와 같게 — 후방 안테나는 뒷차축 위. '
+    ('antenna_base_m', '0.97', float, '전방 ↔ 후방 안테나 간격 [m] (2026-12-04 지금 배치의 Fixed 실측 가운데 값 — 후방 안테나 = 뒷차축. '
                                       '출발 때 알려 주는 실측 평균으로 확인할 것)'),
     ('base_tol_m', '0.2', float, '두 GPS 거리가 간격에서 이만큼 넘게 벗어나면 한쪽 오고정으로 본다 [m]'),
     ('rear_antenna_offset_m', '0.0', float, '후방 안테나가 뒷차축보다 앞에 있는 거리 [m] (0 = 바로 위)'),

@@ -195,7 +195,7 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
 | 차량 | 헤네스 브룬 T870 (B부 4절). 휠베이스 **0.73 m**(레거시 코드 값 — 제어가 이 값을 쓴다) |
 | GPS | u-blox ZED-F9P × 2 + NGII VRS NTRIP(접속 정보 `tool/info.md`). USB 로는 둘이 똑같아 **칩 고유 ID 로만** 가른다 |
 | GPS 배치 | ★**2026-11-30 부터 2번 `55408a3e9f` = 전방, 1번 `54401a3a98` = 후방**★ (사용자가 의도해 바꿨다 — 그 전 11-11 ~ 은 1번 = 전방) — `src/broon/config/gps_setting.json` 이 정본 (`ros2 run broon gps_setting` 으로 바꾼다). ⚠️ `broon/gpsdev.py` 의 `DEFAULT_SETTING`(설정 파일이 없을 때만 쓴다)은 아직 옛 배치(1번 = 전방)다 |
-| 안테나 자리 | white : 뒷차축 위 / white1 : 전방(뒷차축 앞 `antenna_base_m`) / white2 : 전방 + 후방(뒷차축 위), 간격 `antenna_base_m` — ★2026-12-02 둘 다 기본 0.73 m = 휠베이스★ |
+| 안테나 자리 | white : 뒷차축 위 / white1 : 전방(뒷차축 앞 `antenna_base_m`) / white2 : 전방 + 후방(뒷차축 위), 간격 `antenna_base_m` — white1 0.73(12-02) · ★white2 0.97(2026-12-04 지금 배치의 Fixed 실측)★ |
 | 안테나 간격 | **1.0 m** (사용자 지정 2026-11-11). ⚠️ 휠베이스 0.73 m 와 다르다 — 안테나가 정확히 두 차축 위라면 같아야 한다. **실측 필요**(A5) |
 | IMU | iAHRS (CP210x) — `white` 만 쓴다 |
 | 아두이노 (새) | 구동 **UNO R4 Minima** = `tool/arduino_code/broon_1119.ino`(전방 · 후방 구동 + 조향), 조이스틱 **Nano(FTDI)** = `tool/joy_nano.ino` 또는 **Mega 2560** = `tool/joy_nolcd.ino` (LCD 판 `tool/joy.ino` 는 broon 과 안 맞는다 — 2026-11-19 LCD 제거). 규약 아래 절 |
@@ -290,6 +290,10 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
       전방 안테나 ≈ 앞차축 위, 후방 안테나는 뒷차축보다 ~16 cm 뒤였던 것으로 본다. white2 는 ★후방 안테나를 뒷차축 위로 옮겨 간격도 0.73 이
       된다는 전제★(사용자 선택 '기본값만 0.73', `rear_antenna_offset_m` 0 그대로) — 옮기지 않으면 실제 0.90 과 0.17 차이라 ±0.2 검사를 겨우
       통과하고 뒷차축 자리가 16 cm 틀린다. 출발 때 알려 주는 실측 평균 · 줄자(전방 안테나 → 뒷차축 중심)로 확인할 것.
+      ★2026-12-04 : 후방 안테나는 옮기지 않았다 — white2 를 네 번 실행해 둘 다 Fixed 간격이 0.93 ~ 1.03 m(가운데 ≈ 0.97)라 설정 0.73 ± 0.20
+      을 벗어나 출발이 세 번 거절됐다(듀얼 헤딩도 못 씀). → white2 `antenna_base_m` 0.97(사용자 지정 '지금 Fixed 간격이 맞다'),
+      `rear_antenna_offset_m` 0 그대로(사용자 선택 '후방 안테나 = 뒷차축' — 그래서 white2 는 전방 안테나 → 뒷차축 0.97, white1 은 0.73 으로
+      기준점이 다르다). 12-02 기록의 같은 시각 · 둘 다 Fixed 간격은 0.87 ~ 0.92 m 로 오늘보다 조금 짧았다(원인 미확인)★.
 - [ ] **휠베이스** 0.73 m 가 지금 차에 맞는지(레거시 코드 값). 안테나가 두 차축 바로 위라면 간격과 같아야 한다.
 - [ ] **broon 개편(2026-11-19)** : arduino · joy · record · check · kill 과 white1 driving · mapping · prompt 를 가짜 시리얼 포트(가짜 메가 · 우노)와
       가상 차량(자전거 모형 + 가짜 GPS)으로만 돌려 봤다 — 판별 0.5 s, SWA OFF 무시 · ON 순간 "0 0" · 스틱 0 이면 0.5 s 뒤 조용,
@@ -429,6 +433,9 @@ ros2 launch white  one_launch.py        #                      ros2 run white  p
   ★출발 : RTK Float 여도 hAcc 0.20 m 이내면 출발한다★(그 전 Fixed 만) — 0.20 은 driving.py 상단 변수 `START_FLOAT_MAX_HACC_M` 으로 고칠 수 있게.
   white2 도 같은 규칙(둘 다)으로 했다(비교 시험 조건을 맞추려고 — 에이전트 판단, 사용자 말은 '현재 로직은 Fixed 일 때만 출발'). 11-11 의
   'Fixed 에서만 출발 · white2 는 Fixed 에서만 헤딩 · 안테나 간격 1.0 m' 는 이것으로 바뀌었다. 커밋 안 된 핫스팟 2.4 GHz 먼저 · `tool/howtoheading.txt` 도 함께 올린다.
+- 2026-12-04 : ★white2 `antenna_base_m` 0.73 → 0.97★ — 후방 안테나를 옮기지 않아 실제 간격(둘 다 Fixed 0.93 ~ 1.03 m)이 설정을 벗어나 출발을 못 했다.
+  사용자 : '지금 Fixed 기준 간격이 맞다'. 값은 오늘 실측 가운데 0.97(허용 ±0.20 그대로 → 0.77 ~ 1.17), ★후방 안테나 = 뒷차축(`rear_antenna_offset_m` 0)★
+  — white1 과 같은 0.73 기준점(오프셋 −0.24)을 권했으나 사용자가 이쪽을 골랐다. white1 은 0.73 그대로. `tool/howtoheading.txt` 의 white2 0.73 설명은 고치지 않았다.
 
 ## A7. 관련 저장소 · 세션
 
